@@ -1,0 +1,2107 @@
+/*
+============================================================
+File Name: style.css
+Project: AI-Powered Cybersecurity Simulator with
+         OSINT-Based Phishing Detection
+
+Description:
+Advanced responsive stylesheet for the CyberLab AI interface.
+Includes dashboard, cybersecurity simulations, AI/OSINT
+investigation, SOC-style evidence panels, Cyber Training Arena,
+110 practical labs, CyberBox terminal, Easy/Moderate/Hard lab
+states, objectives, flags, XP/progress UI, dark/light theme,
+accessibility improvements and responsive layouts.
+============================================================
+*/
+
+
+/* ============================================================
+   THEME VARIABLES
+   ============================================================ */
+
+:root {
+
+    --bg: #07101c;
+
+    --panel: #0d1928;
+
+    --panel2: #122337;
+
+    --text: #eaf2fb;
+
+    --muted: #95a9bd;
+
+    --line: #243a52;
+
+    --accent: #4aa8ff;
+
+    --ok: #38c793;
+
+    --warn: #ffb547;
+
+    --bad: #ff647c;
+
+    --shadow:
+        0 18px 50px #0005;
+}
+
+
+/* ============================================================
+   LIGHT THEME
+   ============================================================ */
+
+body.light {
+
+    --bg: #eef4fa;
+
+    --panel: #ffffff;
+
+    --panel2: #f5f8fc;
+
+    --text: #142235;
+
+    --muted: #5e7185;
+
+    --line: #d9e4ef;
+
+    --shadow:
+        0 12px 36px #24405f1a;
+}
+
+
+/* ============================================================
+   GLOBAL
+   ============================================================ */
+
+* {
+    box-sizing: border-box;
+}
+
+
+html {
+    scroll-behavior: smooth;
+}
+
+
+body {
+
+    margin: 0;
+
+    font-family:
+        Inter,
+        "Segoe UI",
+        Arial,
+        sans-serif;
+
+    background: var(--bg);
+
+    color: var(--text);
+
+    min-height: 100vh;
+}
+
+
+button,
+input {
+    font: inherit;
+}
+
+
+button {
+    transition:
+        transform 0.15s ease,
+        opacity 0.15s ease,
+        background 0.2s ease,
+        border-color 0.2s ease;
+}
+
+
+button:hover {
+    transform: translateY(-1px);
+}
+
+
+button:active {
+    transform: translateY(0);
+}
+
+
+h1,
+h2,
+h3,
+h4 {
+    line-height: 1.25;
+}
+
+
+p {
+    line-height: 1.6;
+}
+
+
+/* ============================================================
+   MAIN APPLICATION LAYOUT
+   ============================================================ */
+
+.app {
+
+    display: grid;
+
+    grid-template-columns:
+        270px 1fr;
+
+    min-height: 100vh;
+}
+
+
+/* ============================================================
+   SIDEBAR
+   ============================================================ */
+
+.sidebar {
+
+    position: sticky;
+
+    top: 0;
+
+    height: 100vh;
+
+    padding: 18px;
+
+    background:
+        linear-gradient(
+            180deg,
+            var(--panel),
+            var(--bg)
+        );
+
+    border-right:
+        1px solid var(--line);
+
+    overflow-y: auto;
+
+    z-index: 40;
+}
+
+
+/* ============================================================
+   BRAND
+   ============================================================ */
+
+.brand {
+
+    display: flex;
+
+    gap: 10px;
+
+    align-items: center;
+
+    font-size: 23px;
+
+    margin-bottom: 16px;
+}
+
+
+.brand-icon {
+
+    width: 42px;
+
+    height: 42px;
+
+    display: grid;
+
+    place-items: center;
+
+    border-radius: 12px;
+
+    background: var(--panel2);
+
+    border:
+        1px solid var(--line);
+}
+
+
+.brand small {
+
+    display: block;
+
+    color: var(--muted);
+
+    font-size: 11px;
+
+    font-weight: 500;
+
+    margin-top: 2px;
+}
+
+
+/* ============================================================
+   SIDEBAR BUTTONS
+   ============================================================ */
+
+.ghost,
+.nav-btn {
+
+    width: 100%;
+
+    border:
+        1px solid var(--line);
+
+    background:
+        transparent;
+
+    color:
+        var(--text);
+
+    padding:
+        10px 12px;
+
+    border-radius:
+        10px;
+
+    text-align:
+        left;
+
+    cursor:
+        pointer;
+}
+
+
+.ghost {
+
+    margin-bottom:
+        16px;
+}
+
+
+.nav-btn {
+
+    margin:
+        4px 0;
+
+    border-color:
+        transparent;
+}
+
+
+.nav-btn:hover,
+.nav-btn.active {
+
+    background:
+        var(--panel2);
+
+    border-color:
+        var(--line);
+}
+
+
+.nav-btn.active {
+
+    font-weight:
+        700;
+
+    box-shadow:
+        inset 3px 0 0
+        var(--accent);
+}
+
+
+/* ============================================================
+   SIDEBAR SAFETY NOTE
+   ============================================================ */
+
+.side-note {
+
+    margin-top:
+        22px;
+
+    padding:
+        12px;
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        12px;
+
+    color:
+        var(--muted);
+
+    background:
+        var(--panel2);
+
+    font-size:
+        12px;
+
+    line-height:
+        1.5;
+}
+
+
+/* ============================================================
+   MAIN CONTENT
+   ============================================================ */
+
+main {
+
+    min-width:
+        0;
+}
+
+
+/* ============================================================
+   TOP HEADER
+   ============================================================ */
+
+.top {
+
+    padding:
+        24px 30px 12px;
+
+    display:
+        flex;
+
+    align-items:
+        flex-start;
+
+    gap:
+        10px;
+}
+
+
+.top h1 {
+
+    margin:
+        0 0 5px;
+
+    font-size:
+        28px;
+}
+
+
+.top p {
+
+    margin:
+        0;
+
+    color:
+        var(--muted);
+}
+
+
+/* ============================================================
+   MOBILE MENU BUTTON
+   ============================================================ */
+
+#menuBtn {
+
+    display:
+        none;
+
+    background:
+        var(--panel);
+
+    color:
+        var(--text);
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        8px;
+
+    padding:
+        8px 10px;
+
+    cursor:
+        pointer;
+}
+
+
+/* ============================================================
+   DYNAMIC CONTENT
+   ============================================================ */
+
+#content {
+
+    padding:
+        18px 30px 50px;
+}
+
+
+/* ============================================================
+   GRID
+   ============================================================ */
+
+.grid {
+
+    display:
+        grid;
+
+    grid-template-columns:
+        repeat(
+            3,
+            minmax(0, 1fr)
+        );
+
+    gap:
+        16px;
+}
+
+
+/* ============================================================
+   TWO COLUMN LAYOUT
+   ============================================================ */
+
+.two {
+
+    display:
+        grid;
+
+    grid-template-columns:
+        1fr 1fr;
+
+    gap:
+        16px;
+}
+
+
+/* ============================================================
+   CARDS
+   ============================================================ */
+
+.card {
+
+    background:
+        var(--panel);
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        16px;
+
+    padding:
+        18px;
+
+    box-shadow:
+        var(--shadow);
+
+    overflow-wrap:
+        anywhere;
+}
+
+
+.card h2,
+.card h3 {
+
+    margin-top:
+        0;
+}
+
+
+/* ============================================================
+   METRICS
+   ============================================================ */
+
+.metric {
+
+    font-size:
+        30px;
+
+    font-weight:
+        800;
+
+    margin-top:
+        5px;
+}
+
+
+/* ============================================================
+   TEXT HELPERS
+   ============================================================ */
+
+.muted {
+    color:
+        var(--muted);
+}
+
+
+.bad {
+    color:
+        var(--bad);
+}
+
+
+.warn {
+    color:
+        var(--warn);
+}
+
+
+.ok {
+    color:
+        var(--ok);
+}
+
+
+/* ============================================================
+   BADGES
+   ============================================================ */
+
+.badge {
+
+    display:
+        inline-block;
+
+    padding:
+        5px 9px;
+
+    border-radius:
+        999px;
+
+    background:
+        var(--panel2);
+
+    border:
+        1px solid var(--line);
+
+    font-size:
+        12px;
+
+    font-weight:
+        600;
+}
+
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+
+.btn {
+
+    border:
+        0;
+
+    border-radius:
+        10px;
+
+    padding:
+        10px 14px;
+
+    background:
+        var(--accent);
+
+    color:
+        white;
+
+    font-weight:
+        700;
+
+    cursor:
+        pointer;
+}
+
+
+.btn:hover {
+
+    opacity:
+        0.92;
+}
+
+
+.btn.secondary {
+
+    background:
+        var(--panel2);
+
+    color:
+        var(--text);
+
+    border:
+        1px solid var(--line);
+}
+
+
+.btn.danger {
+
+    background:
+        var(--bad);
+}
+
+
+/* ============================================================
+   FLEX ROW
+   ============================================================ */
+
+.row {
+
+    display:
+        flex;
+
+    gap:
+        10px;
+
+    flex-wrap:
+        wrap;
+
+    align-items:
+        center;
+}
+
+
+/* ============================================================
+   STACK
+   ============================================================ */
+
+.stack {
+
+    display:
+        grid;
+
+    gap:
+        14px;
+}
+
+
+/* ============================================================
+   FORM INPUT
+   ============================================================ */
+
+.input {
+
+    width:
+        100%;
+
+    padding:
+        12px;
+
+    border-radius:
+        10px;
+
+    border:
+        1px solid var(--line);
+
+    background:
+        var(--panel2);
+
+    color:
+        var(--text);
+
+    outline:
+        none;
+}
+
+
+.input:focus {
+
+    border-color:
+        var(--accent);
+
+    box-shadow:
+        0 0 0 3px
+        rgba(
+            74,
+            168,
+            255,
+            0.15
+        );
+}
+
+
+/* ============================================================
+   PHISHING EMAIL
+   ============================================================ */
+
+.email {
+
+    padding:
+        16px;
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        12px;
+
+    background:
+        var(--panel2);
+}
+
+
+.email .meta {
+
+    display:
+        grid;
+
+    grid-template-columns:
+        80px 1fr;
+
+    gap:
+        6px;
+
+    font-size:
+        13px;
+}
+
+
+.email-body {
+
+    margin-top:
+        14px;
+
+    line-height:
+        1.6;
+}
+
+
+/* ============================================================
+   CLUE / ALERT BOX
+   ============================================================ */
+
+.clue {
+
+    padding:
+        10px;
+
+    border-left:
+        3px solid var(--warn);
+
+    background:
+        var(--panel2);
+
+    margin:
+        10px 0;
+
+    border-radius:
+        6px;
+}
+
+
+.clue.ok {
+
+    border-left-color:
+        var(--ok);
+}
+
+
+.clue.bad {
+
+    border-left-color:
+        var(--bad);
+}
+
+
+/* ============================================================
+   CODE BLOCK
+   ============================================================ */
+
+.code {
+
+    white-space:
+        pre-wrap;
+
+    background:
+        #050b12;
+
+    color:
+        #b9d6f2;
+
+    padding:
+        14px;
+
+    border-radius:
+        12px;
+
+    border:
+        1px solid var(--line);
+
+    font-family:
+        Consolas,
+        monospace;
+
+    min-height:
+        90px;
+
+    overflow-x:
+        auto;
+}
+
+
+/* ============================================================
+   XSS DEMO
+   ============================================================ */
+
+.safe-box,
+.unsafe-box {
+
+    padding:
+        14px;
+
+    border-radius:
+        12px;
+
+    border:
+        1px solid var(--line);
+
+    min-height:
+        90px;
+
+    overflow-wrap:
+        anywhere;
+
+    white-space:
+        pre-wrap;
+}
+
+
+.unsafe-box {
+
+    background:
+        #2a151b;
+}
+
+
+.safe-box {
+
+    background:
+        #10251f;
+}
+
+
+/* ============================================================
+   PASSWORD STRENGTH BAR
+   ============================================================ */
+
+.bar {
+
+    height:
+        12px;
+
+    background:
+        var(--panel2);
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        99px;
+
+    overflow:
+        hidden;
+}
+
+
+.bar > span {
+
+    display:
+        block;
+
+    height:
+        100%;
+
+    background:
+        linear-gradient(
+            90deg,
+            var(--bad),
+            var(--warn),
+            var(--ok)
+        );
+
+    width:
+        0;
+
+    transition:
+        width 0.3s ease;
+}
+
+
+/* ============================================================
+   TERMINAL
+   ============================================================ */
+
+.terminal {
+
+    background:
+        #02070b;
+
+    color:
+        #87f0b5;
+
+    font-family:
+        Consolas,
+        monospace;
+
+    padding:
+        16px;
+
+    border-radius:
+        12px;
+
+    min-height:
+        220px;
+
+    white-space:
+        pre-wrap;
+
+    overflow:
+        auto;
+
+    border:
+        1px solid #163326;
+}
+
+
+/* ============================================================
+   VIRUS VISUALIZER
+   ============================================================ */
+
+.virus-grid {
+
+    display:
+        grid;
+
+    grid-template-columns:
+        repeat(12, 1fr);
+
+    gap:
+        5px;
+}
+
+
+.cell {
+
+    aspect-ratio:
+        1;
+
+    border-radius:
+        4px;
+
+    background:
+        var(--panel2);
+
+    border:
+        1px solid var(--line);
+
+    transition:
+        background 0.2s ease;
+}
+
+
+.cell.infected {
+
+    background:
+        var(--bad);
+}
+
+
+.cell.safe {
+
+    background:
+        var(--ok);
+}
+
+
+/* ============================================================
+   SOCIAL ENGINEERING SCENARIO
+   ============================================================ */
+
+.scenario {
+
+    font-size:
+        18px;
+
+    line-height:
+        1.5;
+
+    padding:
+        14px;
+
+    border-radius:
+        12px;
+
+    background:
+        var(--panel2);
+
+    border:
+        1px solid var(--line);
+}
+
+
+/* ============================================================
+   TOGGLE / OPTION ROW
+   ============================================================ */
+
+.toggle {
+
+    display:
+        flex;
+
+    justify-content:
+        space-between;
+
+    align-items:
+        center;
+
+    gap:
+        12px;
+
+    padding:
+        12px;
+
+    border-bottom:
+        1px solid var(--line);
+
+    cursor:
+        pointer;
+}
+
+
+/* ============================================================
+   INVESTIGATION RESULT HEADER
+   ============================================================ */
+
+.result-head {
+
+    display:
+        flex;
+
+    justify-content:
+        space-between;
+
+    gap:
+        20px;
+
+    align-items:
+        center;
+
+    padding:
+        18px;
+
+    background:
+        var(--panel);
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        16px;
+
+    box-shadow:
+        var(--shadow);
+}
+
+
+/* ============================================================
+   RISK SCORE CIRCLE
+   ============================================================ */
+
+.score {
+
+    width:
+        92px;
+
+    height:
+        92px;
+
+    min-width:
+        92px;
+
+    border-radius:
+        50%;
+
+    display:
+        grid;
+
+    place-items:
+        center;
+
+    font-size:
+        28px;
+
+    font-weight:
+        900;
+
+    border:
+        8px solid var(--accent);
+
+    background:
+        var(--panel2);
+}
+
+
+/* ============================================================
+   KEY / VALUE RESULT DATA
+   ============================================================ */
+
+.kv {
+
+    display:
+        grid;
+
+    grid-template-columns:
+        minmax(120px, 1fr)
+        minmax(0, 1fr);
+
+    gap:
+        8px 14px;
+
+    align-items:
+        start;
+}
+
+
+.kv div {
+
+    padding:
+        4px 0;
+
+    overflow-wrap:
+        anywhere;
+}
+
+
+.kv div:nth-child(odd) {
+
+    color:
+        var(--muted);
+
+    font-weight:
+        500;
+}
+
+
+.kv div:nth-child(even) {
+
+    font-weight:
+        600;
+}
+
+
+/* ============================================================
+   IP / OSINT PILLS
+   ============================================================ */
+
+.pill {
+
+    display:
+        inline-block;
+
+    padding:
+        5px 8px;
+
+    background:
+        var(--panel2);
+
+    border:
+        1px solid var(--line);
+
+    border-radius:
+        999px;
+
+    margin:
+        3px;
+
+    font-size:
+        12px;
+
+    word-break:
+        break-all;
+}
+
+
+/* ============================================================
+   TABLES
+   ============================================================ */
+
+.table {
+
+    width:
+        100%;
+
+    border-collapse:
+        collapse;
+
+    overflow-wrap:
+        anywhere;
+}
+
+
+.table th,
+.table td {
+
+    border-bottom:
+        1px solid var(--line);
+
+    padding:
+        10px;
+
+    text-align:
+        left;
+
+    vertical-align:
+        top;
+}
+
+
+.table th {
+
+    color:
+        var(--muted);
+
+    font-size:
+        13px;
+
+    font-weight:
+        700;
+}
+
+
+.table tr:hover td {
+
+    background:
+        var(--panel2);
+}
+
+
+/* ============================================================
+   CERTIFICATE
+   ============================================================ */
+
+.cert {
+
+    padding:
+        28px;
+
+    border:
+        8px double
+        var(--accent);
+
+    text-align:
+        center;
+
+    background:
+        var(--panel2);
+
+    border-radius:
+        12px;
+}
+
+
+/* ============================================================
+   RANSOMWARE SIMULATION
+   ============================================================ */
+
+.ransom {
+
+    position:
+        fixed;
+
+    inset:
+        0;
+
+    background:
+        #15030aee;
+
+    z-index:
+        99;
+
+    display:
+        grid;
+
+    place-items:
+        center;
+
+    padding:
+        30px;
+}
+
+
+.ransom .box {
+
+    width:
+        100%;
+
+    max-width:
+        650px;
+
+    text-align:
+        center;
+
+    background:
+        #270815;
+
+    border:
+        1px solid #7e203b;
+
+    border-radius:
+        18px;
+
+    padding:
+        30px;
+
+    box-shadow:
+        0 20px 80px
+        rgba(
+            0,
+            0,
+            0,
+            0.55
+        );
+}
+
+
+/* ============================================================
+   HIDDEN ELEMENT
+   ============================================================ */
+
+.hidden {
+
+    display:
+        none !important;
+}
+
+
+/* ============================================================
+   TOAST NOTIFICATION
+   ============================================================ */
+
+.toast {
+
+    position:
+        fixed;
+
+    right:
+        20px;
+
+    bottom:
+        20px;
+
+    background:
+        var(--panel);
+
+    border:
+        1px solid var(--line);
+
+    color:
+        var(--text);
+
+    padding:
+        12px 16px;
+
+    border-radius:
+        10px;
+
+    opacity:
+        0;
+
+    pointer-events:
+        none;
+
+    transform:
+        translateY(10px);
+
+    transition:
+        opacity 0.2s ease,
+        transform 0.2s ease;
+
+    box-shadow:
+        var(--shadow);
+
+    z-index:
+        100;
+}
+
+
+.toast.show {
+
+    opacity:
+        1;
+
+    transform:
+        translateY(0);
+}
+
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+
+::-webkit-scrollbar {
+
+    width:
+        9px;
+
+    height:
+        9px;
+}
+
+
+::-webkit-scrollbar-track {
+
+    background:
+        var(--bg);
+}
+
+
+::-webkit-scrollbar-thumb {
+
+    background:
+        var(--line);
+
+    border-radius:
+        20px;
+}
+
+
+::-webkit-scrollbar-thumb:hover {
+
+    background:
+        var(--muted);
+}
+
+
+/* ============================================================
+   TABLET RESPONSIVE
+   ============================================================ */
+
+@media (
+    max-width: 1000px
+) {
+
+    .grid {
+
+        grid-template-columns:
+            repeat(
+                2,
+                minmax(0, 1fr)
+            );
+    }
+
+
+    .two {
+
+        grid-template-columns:
+            1fr;
+    }
+
+}
+
+
+/* ============================================================
+   MOBILE RESPONSIVE
+   ============================================================ */
+
+@media (
+    max-width: 760px
+) {
+
+    .app {
+
+        grid-template-columns:
+            1fr;
+    }
+
+
+    .sidebar {
+
+        position:
+            fixed;
+
+        z-index:
+            50;
+
+        left:
+            -280px;
+
+        width:
+            270px;
+
+        transition:
+            left 0.2s ease;
+    }
+
+
+    .sidebar.open {
+
+        left:
+            0;
+    }
+
+
+    .top {
+
+        padding:
+            18px;
+    }
+
+
+    .top h1 {
+
+        font-size:
+            22px;
+    }
+
+
+    #content {
+
+        padding:
+            12px 18px 35px;
+    }
+
+
+    #menuBtn {
+
+        display:
+            block;
+    }
+
+
+    .grid {
+
+        grid-template-columns:
+            1fr;
+    }
+
+
+    .result-head {
+
+        align-items:
+            flex-start;
+    }
+
+
+    .score {
+
+        width:
+            76px;
+
+        height:
+            76px;
+
+        min-width:
+            76px;
+
+        font-size:
+            22px;
+
+        border-width:
+            6px;
+    }
+
+
+    .kv {
+
+        grid-template-columns:
+            1fr;
+    }
+
+
+    .kv div:nth-child(odd) {
+
+        padding-top:
+            10px;
+    }
+
+
+    .table {
+
+        font-size:
+            13px;
+    }
+
+
+    .virus-grid {
+
+        grid-template-columns:
+            repeat(8, 1fr);
+    }
+
+}
+
+
+/* ============================================================
+   SMALL MOBILE
+   ============================================================ */
+
+@media (
+    max-width: 480px
+) {
+
+    .top {
+
+        padding:
+            15px 14px;
+    }
+
+
+    #content {
+
+        padding:
+            10px 14px 30px;
+    }
+
+
+    .card {
+
+        padding:
+            14px;
+    }
+
+
+    .result-head {
+
+        flex-direction:
+            column;
+    }
+
+
+    .score {
+
+        width:
+            80px;
+
+        height:
+            80px;
+    }
+
+
+    .row {
+
+        align-items:
+            stretch;
+    }
+
+
+    .row .btn {
+
+        width:
+            100%;
+    }
+
+
+    .email .meta {
+
+        grid-template-columns:
+            1fr;
+    }
+
+
+    .virus-grid {
+
+        grid-template-columns:
+            repeat(6, 1fr);
+    }
+
+}
+
+/* ============================================================
+   CYBERLAB AI v5 — ADVANCED TRAINING ARENA
+   Compatible with script.js v5.0
+   ============================================================ */
+
+:root {
+    --accent-soft: rgba(74, 168, 255, 0.14);
+    --ok-soft: rgba(56, 199, 147, 0.12);
+    --warn-soft: rgba(255, 181, 71, 0.12);
+    --bad-soft: rgba(255, 100, 124, 0.12);
+    --terminal-bg: #02070b;
+    --terminal-text: #87f0b5;
+}
+
+button:disabled,
+.btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+    transform: none !important;
+}
+
+.btn:focus-visible,
+.input:focus-visible,
+.nav-btn:focus-visible,
+.ghost:focus-visible {
+    outline: 3px solid var(--accent-soft);
+    outline-offset: 2px;
+}
+
+.card {
+    transition:
+        border-color 0.2s ease,
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+@media (hover: hover) {
+    .cv5-card:not(.locked):hover {
+        transform: translateY(-3px);
+        border-color: var(--accent);
+    }
+}
+
+/* Arena entry shown inside every supported simulator module */
+.cv5-entry {
+    margin-top: 20px;
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(
+            circle at 100% 0,
+            var(--accent-soft),
+            transparent 38%
+        ),
+        var(--panel);
+}
+
+.cv5-entry::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--accent);
+}
+
+/* Lab browser */
+.cv5-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(270px, 1fr));
+    gap: 16px;
+    margin-top: 18px;
+}
+
+.cv5-card {
+    min-height: 190px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    position: relative;
+}
+
+.cv5-card.done {
+    border-color: rgba(56, 199, 147, 0.55);
+    background:
+        linear-gradient(
+            180deg,
+            var(--ok-soft),
+            transparent 55%
+        ),
+        var(--panel);
+}
+
+.cv5-card.locked {
+    opacity: 0.58;
+    filter: saturate(0.55);
+}
+
+.cv5-card.locked .btn {
+    pointer-events: none;
+}
+
+/* Difficulty badges */
+.badge.cv5-easy,
+.cv5-easy {
+    border-color: rgba(56, 199, 147, 0.62) !important;
+}
+
+.badge.cv5-moderate,
+.cv5-moderate {
+    border-color: rgba(255, 181, 71, 0.68) !important;
+}
+
+.badge.cv5-hard,
+.cv5-hard {
+    border-color: rgba(255, 100, 124, 0.68) !important;
+}
+
+.badge.cv5-easy {
+    background: var(--ok-soft);
+    color: var(--ok);
+}
+
+.badge.cv5-moderate {
+    background: var(--warn-soft);
+    color: var(--warn);
+}
+
+.badge.cv5-hard {
+    background: var(--bad-soft);
+    color: var(--bad);
+}
+
+/* Individual practical lab */
+.cv5-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+}
+
+.cv5-ip {
+    display: inline-block;
+    margin: 10px 0 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel2);
+    font-family: Consolas, "Courier New", monospace;
+    font-size: clamp(22px, 4vw, 30px);
+    font-weight: 900;
+    letter-spacing: 1px;
+    word-break: break-all;
+}
+
+/* Objectives */
+[id^="cv5-tasks-"] {
+    display: grid;
+    gap: 9px;
+    margin: 12px 0 18px;
+}
+
+.cv5-task {
+    display: grid;
+    grid-template-columns: 30px 1fr;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--panel2);
+    transition:
+        border-color 0.2s ease,
+        background 0.2s ease;
+}
+
+.cv5-task > b {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 1px solid var(--line);
+}
+
+.cv5-task.done {
+    border-color: rgba(56, 199, 147, 0.55);
+    background: var(--ok-soft);
+}
+
+.cv5-task.done > b {
+    border-color: var(--ok);
+    color: var(--ok);
+}
+
+/* CyberBox */
+.cv5-term {
+    min-height: 390px;
+    max-height: 560px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background:
+        radial-gradient(
+            circle at 100% 0,
+            rgba(56, 199, 147, 0.08),
+            transparent 34%
+        ),
+        var(--terminal-bg);
+    color: var(--terminal-text);
+    border: 1px solid #163326;
+    box-shadow:
+        inset 0 0 28px rgba(0, 0, 0, 0.28);
+    scrollbar-color: #214a36 var(--terminal-bg);
+}
+
+.cv5-term::selection {
+    background: rgba(135, 240, 181, 0.24);
+}
+
+/* Flag field */
+[id^="cv5-flag-"] {
+    flex: 1 1 260px;
+    font-family: Consolas, "Courier New", monospace;
+    letter-spacing: 0.3px;
+}
+
+/* CyberBox command field */
+[id^="cv5-cmd-"] {
+    flex: 1 1 260px;
+    font-family: Consolas, "Courier New", monospace;
+}
+
+/* Better result / evidence presentation */
+.result-head {
+    background:
+        radial-gradient(
+            circle at 100% 0,
+            var(--accent-soft),
+            transparent 36%
+        ),
+        var(--panel);
+}
+
+.score {
+    box-shadow:
+        0 0 0 5px var(--panel),
+        0 0 24px var(--accent-soft);
+}
+
+.table {
+    display: table;
+}
+
+.card:has(> .table) {
+    overflow-x: auto;
+}
+
+/* SOC-style helper panels usable by current/future JS */
+.soc-panel,
+.evidence-panel,
+.ai-panel,
+.coverage-panel {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 15px;
+    background: var(--panel2);
+}
+
+.evidence-list {
+    display: grid;
+    gap: 8px;
+}
+
+.evidence-item {
+    padding: 10px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.evidence-item.ok {
+    border-left-color: var(--ok);
+}
+
+.evidence-item.warn {
+    border-left-color: var(--warn);
+}
+
+.evidence-item.bad {
+    border-left-color: var(--bad);
+}
+
+/* Progress / XP helpers */
+.xp-chip,
+.progress-chip,
+.case-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel2);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.progress-track {
+    width: 100%;
+    height: 10px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel2);
+}
+
+.progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.35s ease;
+}
+
+/* Responsive improvements for v5 arena */
+@media (max-width: 1000px) {
+    .cv5-grid {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+
+    .cv5-term {
+        min-height: 330px;
+    }
+}
+
+@media (max-width: 760px) {
+    .cv5-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .cv5-head {
+        align-items: flex-start;
+    }
+
+    .cv5-term {
+        min-height: 300px;
+        max-height: 430px;
+    }
+
+    .cv5-ip {
+        width: 100%;
+    }
+
+    .cv5-entry .row {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 480px) {
+    .cv5-head {
+        padding: 11px;
+    }
+
+    .cv5-card {
+        min-height: auto;
+    }
+
+    .cv5-task {
+        grid-template-columns: 28px 1fr;
+        padding: 9px;
+    }
+
+    .cv5-term {
+        min-height: 270px;
+        font-size: 12px;
+        padding: 12px;
+    }
+
+    [id^="cv5-flag-"],
+    [id^="cv5-cmd-"] {
+        flex-basis: 100%;
+    }
+}
+
+/* Reduced-motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}
+
+/* ============================================================
+   END CYBERLAB AI v5 STYLE UPGRADE
+   ============================================================ */
+

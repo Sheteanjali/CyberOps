@@ -1,0 +1,196 @@
+{
+    "model": "RandomForestClassifier",
+    "dataset": "PhiUSIIL_Phishing_URL_Dataset.csv",
+    "trained_at": "2026-09-10T03:20:19.325469+00:00",
+    "sklearn_version": "1.7.1",
+    "feature_count": 32,
+    "features": [
+        "url_length",
+        "host_length",
+        "path_length",
+        "query_length",
+        "dot_count",
+        "hyphen_count",
+        "at_count",
+        "percent_count",
+        "equals_count",
+        "digit_count",
+        "subdomain_count",
+        "uses_https",
+        "is_ip_host",
+        "has_punycode",
+        "has_shortener",
+        "has_userinfo",
+        "suspicious_keyword_count",
+        "brand_mismatch_count",
+        "double_slash_path",
+        "many_subdomains",
+        "host_entropy",
+        "url_entropy",
+        "path_depth",
+        "query_parameter_count",
+        "encoded_character_count",
+        "digit_ratio",
+        "longest_hostname_label",
+        "custom_port",
+        "redirect_parameter_count",
+        "suspicious_extension_count",
+        "fragment_present",
+        "hostname_label_count"
+    ],
+    "training_samples": 188629,
+    "testing_samples": 47158,
+    "valid_dataset_rows": 235787,
+    "skipped_dataset_rows": 8,
+    "label_mapping": {
+        "0": "Legitimate",
+        "1": "Phishing"
+    },
+    "metrics": {
+        "accuracy": 0.995823,
+        "precision": 0.999051,
+        "recall": 0.991183,
+        "f1_score": 0.995102,
+        "confusion_matrix": [
+            [
+                26951,
+                19
+            ],
+            [
+                178,
+                20010
+            ]
+        ],
+        "average_test_phishing_probability": 0.431983
+    },
+    "feature_importance": [
+        {
+            "feature": "uses_https",
+            "importance": 0.392962
+        },
+        {
+            "feature": "path_length",
+            "importance": 0.227403
+        },
+        {
+            "feature": "digit_count",
+            "importance": 0.077599
+        },
+        {
+            "feature": "digit_ratio",
+            "importance": 0.061894
+        },
+        {
+            "feature": "url_length",
+            "importance": 0.055371
+        },
+        {
+            "feature": "path_depth",
+            "importance": 0.030867
+        },
+        {
+            "feature": "url_entropy",
+            "importance": 0.029529
+        },
+        {
+            "feature": "subdomain_count",
+            "importance": 0.028197
+        },
+        {
+            "feature": "hyphen_count",
+            "importance": 0.018928
+        },
+        {
+            "feature": "host_length",
+            "importance": 0.018092
+        },
+        {
+            "feature": "host_entropy",
+            "importance": 0.016722
+        },
+        {
+            "feature": "hostname_label_count",
+            "importance": 0.015198
+        },
+        {
+            "feature": "dot_count",
+            "importance": 0.010473
+        },
+        {
+            "feature": "longest_hostname_label",
+            "importance": 0.009566
+        },
+        {
+            "feature": "suspicious_keyword_count",
+            "importance": 0.003803
+        },
+        {
+            "feature": "many_subdomains",
+            "importance": 0.001097
+        },
+        {
+            "feature": "query_parameter_count",
+            "importance": 0.000755
+        },
+        {
+            "feature": "query_length",
+            "importance": 0.000451
+        },
+        {
+            "feature": "brand_mismatch_count",
+            "importance": 0.000443
+        },
+        {
+            "feature": "equals_count",
+            "importance": 0.000326
+        },
+        {
+            "feature": "at_count",
+            "importance": 0.00014
+        },
+        {
+            "feature": "fragment_present",
+            "importance": 8.7e-05
+        },
+        {
+            "feature": "has_shortener",
+            "importance": 4.2e-05
+        },
+        {
+            "feature": "double_slash_path",
+            "importance": 1.9e-05
+        },
+        {
+            "feature": "has_punycode",
+            "importance": 1.7e-05
+        },
+        {
+            "feature": "percent_count",
+            "importance": 1.6e-05
+        },
+        {
+            "feature": "is_ip_host",
+            "importance": 3e-06
+        },
+        {
+            "feature": "has_userinfo",
+            "importance": 0.0
+        },
+        {
+            "feature": "encoded_character_count",
+            "importance": 0.0
+        },
+        {
+            "feature": "custom_port",
+            "importance": 0.0
+        },
+        {
+            "feature": "redirect_parameter_count",
+            "importance": 0.0
+        },
+        {
+            "feature": "suspicious_extension_count",
+            "importance": 0.0
+        }
+    ]
+}

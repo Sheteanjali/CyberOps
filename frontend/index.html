@@ -1,0 +1,565 @@
+<!--
+============================================================
+File Name: index.html
+Project: AI-Powered Cybersecurity Simulator with
+         OSINT-Based Phishing Detection
+Description:
+Main frontend shell for CyberLab AI v5.1 including the 110-room
+hands-on training arena, Easy/Moderate/Hard labs, CyberBox
+sessions, AI phishing investigation, OSINT analysis, dynamic
+backend status, progress tracking and safe simulations.
+============================================================
+-->
+
+<!doctype html>
+
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+
+    <meta
+        name="description"
+        content="CyberLab AI is an educational defensive cybersecurity training arena with hands-on simulation rooms, AI phishing investigation, OSINT analysis and machine-learning based phishing detection."
+    >
+
+    <meta
+        name="theme-color"
+        content="#07101c"
+    >
+
+    <title>
+        CyberLab AI | Cybersecurity Training Arena
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="/static/style.css"
+    >
+
+</head>
+
+
+<body>
+
+    <!-- ====================================================
+         APPLICATION ROOT
+         ==================================================== -->
+
+    <div class="app">
+
+
+        <!-- =================================================
+             SIDEBAR / TRAINING PATH
+             ================================================= -->
+
+        <aside
+            class="sidebar"
+            id="sidebar"
+            aria-label="CyberLab training navigation"
+        >
+
+
+            <!-- =============================================
+                 BRAND
+                 ============================================= -->
+
+            <div class="brand">
+
+                <div
+                    class="brand-icon"
+                    aria-hidden="true"
+                >
+                    🛡️
+                </div>
+
+                <div>
+
+                    <b>
+                        CyberLab AI
+                    </b>
+
+                    <small>
+                        Defensive Cyber Training Arena
+                    </small>
+
+                </div>
+
+            </div>
+
+
+            <!-- =============================================
+                 PLATFORM STATUS
+                 ============================================= -->
+
+            <div
+                class="side-note"
+                style="margin-top:0;margin-bottom:14px"
+            >
+
+                <div
+                    style="
+                        display:flex;
+                        align-items:center;
+                        justify-content:space-between;
+                        gap:10px;
+                    "
+                >
+
+                    <span>
+                        Platform Status
+                    </span>
+
+                    <span
+                        id="platformStatus"
+                        class="warn"
+                        style="font-weight:700"
+                        aria-live="polite"
+                    >
+                        ● CHECKING
+                    </span>
+
+                </div>
+
+                <div
+                    style="
+                        margin-top:7px;
+                        font-size:11px;
+                    "
+                >
+                    <span id="platformDetail">Connecting to backend...</span>
+                </div>
+
+            </div>
+
+
+            <!-- =============================================
+                 THEME BUTTON
+                 ============================================= -->
+
+            <button
+                id="themeBtn"
+                class="ghost"
+                type="button"
+                aria-label="Toggle light and dark theme"
+            >
+                🌙 Toggle Theme
+            </button>
+
+
+            <!-- =============================================
+                 TRAINING PATH LABEL
+                 ============================================= -->
+
+            <div
+                style="
+                    color:var(--muted);
+                    font-size:11px;
+                    font-weight:700;
+                    letter-spacing:.12em;
+                    text-transform:uppercase;
+                    margin:8px 8px 7px;
+                "
+            >
+                Training Path
+            </div>
+
+
+            <!-- =============================================
+                 DYNAMIC NAVIGATION
+                 ============================================= -->
+
+            <nav
+                id="nav"
+                aria-label="Cybersecurity training rooms"
+            >
+            </nav>
+
+
+            <!-- =============================================
+                 SAFETY NOTICE
+                 ============================================= -->
+
+            <div class="side-note">
+
+                <div
+                    style="
+                        font-weight:700;
+                        color:var(--text);
+                        margin-bottom:5px;
+                    "
+                >
+                    🔒 Safe Lab Environment
+                </div>
+
+                All exercises are educational and defensive.
+                No public system exploitation or malware
+                execution is performed.
+
+            </div>
+
+        </aside>
+
+
+        <!-- =================================================
+             MAIN WORKSPACE
+             ================================================= -->
+
+        <main>
+
+
+            <!-- =============================================
+                 TOP HEADER
+                 ============================================= -->
+
+            <header class="top">
+
+                <button
+                    id="menuBtn"
+                    type="button"
+                    aria-label="Toggle navigation menu"
+                    aria-controls="sidebar"
+                    aria-expanded="false"
+                >
+                    ☰
+                </button>
+
+
+                <div
+                    style="
+                        flex:1;
+                        min-width:0;
+                    "
+                >
+
+                    <div
+                        style="
+                            color:var(--accent);
+                            font-size:11px;
+                            font-weight:800;
+                            letter-spacing:.13em;
+                            text-transform:uppercase;
+                            margin-bottom:5px;
+                        "
+                    >
+                        CyberLab AI / Interactive Workspace
+                    </div>
+
+                    <h1 id="pageTitle">
+                        Cyber Training Arena
+                    </h1>
+
+                    <p id="pageSub">
+                        Complete defensive cybersecurity missions
+                        and investigate suspicious activity safely.
+                    </p>
+
+                </div>
+
+
+                <!-- =========================================
+                     TOP STATUS BADGE
+                     ========================================= -->
+
+                <div
+                    class="badge"
+                    style="
+                        margin-left:auto;
+                        white-space:nowrap;
+                    "
+                    aria-label="Environment status"
+                >
+                    🧪 LAB MODE
+                </div>
+
+            </header>
+
+
+            <!-- =============================================
+                 WORKSPACE STATUS STRIP
+                 ============================================= -->
+
+            <section
+                aria-label="Workspace information"
+                style="
+                    padding:0 30px;
+                "
+            >
+
+                <div
+                    class="card"
+                    style="
+                        padding:10px 14px;
+                        border-radius:12px;
+                        display:flex;
+                        gap:18px;
+                        align-items:center;
+                        flex-wrap:wrap;
+                        box-shadow:none;
+                    "
+                >
+
+                    <span class="muted">
+                        Environment:
+                        <b style="color:var(--text)">
+                            Local Safe Lab
+                        </b>
+                    </span>
+
+                    <span class="muted">
+                        Mode:
+                        <b style="color:var(--text)">
+                            Defensive Training
+                        </b>
+                    </span>
+
+                    <span class="muted">
+                        AI / OSINT:
+                        <b id="aiOsintStatus" class="warn">
+                            Checking
+                        </b>
+                    </span>
+
+                    <span class="muted">
+                        Backend:
+                        <b id="backendStatus" style="color:var(--accent)">
+                            Checking...
+                        </b>
+                    </span>
+
+                    <span class="muted">
+                        Training:
+                        <b id="labCatalogStatus" style="color:var(--accent)">
+                            110 Practical Labs
+                        </b>
+                    </span>
+
+                    <span class="muted">
+                        Levels:
+                        <b style="color:var(--text)">
+                            Easy · Moderate · Hard
+                        </b>
+                    </span>
+
+                </div>
+
+            </section>
+
+
+            <!-- =============================================
+                 DYNAMIC TRAINING ROOM CONTENT
+                 ============================================= -->
+
+            <section
+                id="content"
+                aria-live="polite"
+                aria-label="Cybersecurity training workspace"
+            >
+
+                <div class="card">
+
+                    <h2>
+                        Loading CyberLab AI...
+                    </h2>
+
+                    <p class="muted">
+                        Preparing the training environment.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+        </main>
+
+    </div>
+
+
+    <!-- ====================================================
+         TOAST NOTIFICATION
+         ==================================================== -->
+
+    <div
+        id="toast"
+        class="toast"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+    >
+    </div>
+
+
+    <!-- ====================================================
+         NOSCRIPT FALLBACK
+         ==================================================== -->
+
+    <noscript>
+
+        <div
+            style="
+                margin:20px;
+                padding:18px;
+                border:1px solid #ff647c;
+                border-radius:12px;
+                font-family:Arial,sans-serif;
+            "
+        >
+            JavaScript is required to run the CyberLab AI
+            training environment.
+        </div>
+
+    </noscript>
+
+
+    <!-- ====================================================
+         JAVASCRIPT
+         ==================================================== -->
+
+    <script src="/static/script.js" defer></script>
+
+
+    <!-- ====================================================
+         MOBILE MENU ACCESSIBILITY
+         ==================================================== -->
+
+    <script>
+
+        (() => {
+
+            const menuButton =
+                document.getElementById(
+                    'menuBtn'
+                );
+
+            const sidebar =
+                document.getElementById(
+                    'sidebar'
+                );
+
+            if (
+                !menuButton ||
+                !sidebar
+            ) {
+                return;
+            }
+
+            menuButton.addEventListener(
+                'click',
+                () => {
+
+                    window.setTimeout(() => {
+                        const expanded =
+                            sidebar.classList.contains('open');
+
+                        menuButton.setAttribute(
+                            'aria-expanded',
+                            expanded ? 'true' : 'false'
+                        );
+                    }, 0);
+
+                }
+            );
+
+        })();
+
+    </script>
+
+
+
+    <!-- ====================================================
+         DYNAMIC BACKEND / LAB STATUS
+         ==================================================== -->
+
+    <script>
+        (() => {
+            const platformStatus =
+                document.getElementById('platformStatus');
+            const platformDetail =
+                document.getElementById('platformDetail');
+            const backendStatus =
+                document.getElementById('backendStatus');
+            const aiOsintStatus =
+                document.getElementById('aiOsintStatus');
+            const labCatalogStatus =
+                document.getElementById('labCatalogStatus');
+
+            const setState = (online, data = null) => {
+                if (platformStatus) {
+                    platformStatus.textContent =
+                        online ? '● ONLINE' : '● OFFLINE';
+                    platformStatus.className =
+                        online ? 'ok' : 'bad';
+                }
+
+                if (platformDetail) {
+                    platformDetail.textContent =
+                        online
+                            ? 'Local backend connected'
+                            : 'Backend unavailable';
+                }
+
+                if (backendStatus) {
+                    backendStatus.textContent =
+                        online
+                            ? `FastAPI ${data?.version || ''}`.trim()
+                            : 'Disconnected';
+                }
+
+                if (aiOsintStatus) {
+                    aiOsintStatus.textContent =
+                        online ? 'Ready' : 'Unavailable';
+                    aiOsintStatus.className =
+                        online ? 'ok' : 'bad';
+                }
+
+                if (labCatalogStatus && !online) {
+                    labCatalogStatus.textContent =
+                        'Backend connection required';
+                    labCatalogStatus.className = 'bad';
+                }
+            };
+
+            const checkBackend = async () => {
+                try {
+                    const response = await fetch(
+                        '/api/health',
+                        {
+                            method: 'GET',
+                            headers: {
+                                'Accept': 'application/json'
+                            },
+                            cache: 'no-store'
+                        }
+                    );
+
+                    if (!response.ok) {
+                        throw new Error(
+                            `HTTP ${response.status}`
+                        );
+                    }
+
+                    const data = await response.json();
+                    setState(
+                        data?.status === 'ok',
+                        data
+                    );
+                } catch (error) {
+                    setState(false);
+                }
+            };
+
+            checkBackend();
+            window.setInterval(checkBackend, 30000);
+        })();
+    </script>
+
+</body>
+
+</html>
