@@ -1,565 +1,2669 @@
 <!--
-============================================================
+
+\============================================================
+
 File Name: index.html
+
+
+
 Project: AI-Powered Cybersecurity Simulator with
+
          OSINT-Based Phishing Detection
+
+
+
+Version: 7.1
+
+
+
 Description:
-Main frontend shell for CyberLab AI v5.1 including the 110-room
-hands-on training arena, Easy/Moderate/Hard labs, CyberBox
-sessions, AI phishing investigation, OSINT analysis, dynamic
-backend status, progress tracking and safe simulations.
-============================================================
+
+Main frontend shell for CyberLab AI v7.1.
+
+
+
+Features:
+
+- 110 Cybersecurity Learning Labs
+
+- Theory / Practical / Investigation / Challenge Training
+
+- Conditional SOC CyberBox for execution-based labs
+
+- AI-Powered Phishing Investigation
+
+- OSINT Investigation
+
+- ML-Based Phishing Detection
+
+- SOC Case Management UI
+
+- Evidence Graph Workspace
+
+- Investigation Progress
+
+- Dynamic Backend Status
+
+- Safe Defensive Cyber Range
+
+\============================================================
+
 -->
+
+
 
 <!doctype html>
 
+
+
 <html lang="en">
+
+
 
 <head>
 
+
+
     <meta charset="utf-8">
 
+
+
     <meta
+
         name="viewport"
+
         content="width=device-width, initial-scale=1"
+
     >
 
+
+
     <meta
+
         name="description"
-        content="CyberLab AI is an educational defensive cybersecurity training arena with hands-on simulation rooms, AI phishing investigation, OSINT analysis and machine-learning based phishing detection."
+
+        content="CyberLab AI is an AI-powered defensive cybersecurity learning platform with 110 theory, practical, investigation and challenge labs, conditional SOC CyberBox, OSINT investigation and machine-learning phishing detection."
+
     >
 
+
+
     <meta
+
         name="theme-color"
+
         content="#07101c"
+
     >
+
+
+
+    <meta
+
+        name="application-name"
+
+        content="CyberLab AI"
+
+    >
+
+
+
+    <meta
+
+        name="color-scheme"
+
+        content="dark light"
+
+    >
+
+
 
     <title>
-        CyberLab AI | Cybersecurity Training Arena
+
+        CyberLab AI | AI-Powered Cybersecurity Simulator
+
     </title>
 
+
+
     <link
+
         rel="stylesheet"
+
         href="/static/style.css"
+
     >
+
+
 
 </head>
 
 
+
+
+
 <body>
 
-    <!-- ====================================================
+
+
+    <!-- =====================================================
+
          APPLICATION ROOT
-         ==================================================== -->
+
+         ===================================================== -->
+
+
 
     <div class="app">
 
 
+
+
+
         <!-- =================================================
-             SIDEBAR / TRAINING PATH
+
+             SIDEBAR
+
              ================================================= -->
 
+
+
         <aside
+
             class="sidebar"
+
             id="sidebar"
+
             aria-label="CyberLab training navigation"
+
         >
 
 
+
+
+
             <!-- =============================================
+
                  BRAND
+
                  ============================================= -->
+
+
 
             <div class="brand">
 
+
+
                 <div
+
                     class="brand-icon"
+
                     aria-hidden="true"
+
                 >
+
                     🛡️
+
                 </div>
+
+
 
                 <div>
 
+
+
                     <b>
+
                         CyberLab AI
+
                     </b>
 
+
+
                     <small>
-                        Defensive Cyber Training Arena
+
+                        AI-Powered Learning Range
+
                     </small>
 
+
+
                 </div>
+
+
 
             </div>
 
 
+
+
+
             <!-- =============================================
-                 PLATFORM STATUS
+
+                 PLATFORM CONNECTION
+
                  ============================================= -->
+
+
 
             <div
+
                 class="side-note"
-                style="margin-top:0;margin-bottom:14px"
+
+                style="
+
+                    margin-top:0;
+
+                    margin-bottom:14px;
+
+                "
+
             >
 
+
+
                 <div
+
                     style="
+
                         display:flex;
+
                         align-items:center;
+
                         justify-content:space-between;
+
                         gap:10px;
+
                     "
+
                 >
+
+
 
                     <span>
+
                         Platform Status
+
                     </span>
+
+
 
                     <span
+
                         id="platformStatus"
+
                         class="warn"
+
                         style="font-weight:700"
+
                         aria-live="polite"
+
                     >
+
                         ● CHECKING
+
                     </span>
 
+
+
                 </div>
 
+
+
+
+
                 <div
+
                     style="
+
                         margin-top:7px;
+
                         font-size:11px;
+
                     "
+
                 >
-                    <span id="platformDetail">Connecting to backend...</span>
+
+
+
+                    <span id="platformDetail">
+
+                        Connecting to backend...
+
+                    </span>
+
+
+
                 </div>
+
+
 
             </div>
 
 
+
+
+
             <!-- =============================================
-                 THEME BUTTON
+
+                 THEME
+
                  ============================================= -->
 
+
+
             <button
+
                 id="themeBtn"
+
                 class="ghost"
+
                 type="button"
+
                 aria-label="Toggle light and dark theme"
+
             >
+
                 🌙 Toggle Theme
+
             </button>
 
 
+
+
+
             <!-- =============================================
-                 TRAINING PATH LABEL
+
+                 TRAINING PATH
+
                  ============================================= -->
 
+
+
             <div
+
                 style="
+
                     color:var(--muted);
+
                     font-size:11px;
+
                     font-weight:700;
+
                     letter-spacing:.12em;
+
                     text-transform:uppercase;
+
                     margin:8px 8px 7px;
+
                 "
+
             >
+
                 Training Path
+
             </div>
 
 
+
+
+
             <!-- =============================================
+
                  DYNAMIC NAVIGATION
+
                  ============================================= -->
 
+
+
             <nav
+
                 id="nav"
+
                 aria-label="Cybersecurity training rooms"
+
             >
+
             </nav>
 
 
+
+
+
             <!-- =============================================
-                 SAFETY NOTICE
+
+                 SAFETY
+
                  ============================================= -->
+
+
 
             <div class="side-note">
 
+
+
                 <div
+
                     style="
+
                         font-weight:700;
+
                         color:var(--text);
+
                         margin-bottom:5px;
+
                     "
+
                 >
-                    🔒 Safe Lab Environment
+
+                    🔒 Safe Cyber Range
+
                 </div>
 
-                All exercises are educational and defensive.
-                No public system exploitation or malware
-                execution is performed.
+
+
+                All exercises run inside an educational
+
+                defensive environment.
+
+
+
+                No public-system exploitation, unrestricted
+
+                host shell or malware execution is performed.
+
+
 
             </div>
+
+
 
         </aside>
 
 
+
+
+
+
+
         <!-- =================================================
-             MAIN WORKSPACE
+
+             MAIN APPLICATION
+
              ================================================= -->
+
+
 
         <main>
 
 
+
+
+
             <!-- =============================================
-                 TOP HEADER
+
+                 HEADER
+
                  ============================================= -->
+
+
 
             <header class="top">
 
+
+
                 <button
+
                     id="menuBtn"
+
                     type="button"
+
                     aria-label="Toggle navigation menu"
+
                     aria-controls="sidebar"
+
                     aria-expanded="false"
+
                 >
+
                     ☰
+
                 </button>
 
 
+
+
+
                 <div
+
                     style="
+
                         flex:1;
+
                         min-width:0;
+
                     "
+
                 >
+
+
 
                     <div
+
                         style="
+
                             color:var(--accent);
+
                             font-size:11px;
+
                             font-weight:800;
+
                             letter-spacing:.13em;
+
                             text-transform:uppercase;
+
                             margin-bottom:5px;
+
                         "
+
                     >
-                        CyberLab AI / Interactive Workspace
+
+                        CyberLab AI / Learning & Investigation Workspace
+
                     </div>
 
+
+
+
+
                     <h1 id="pageTitle">
-                        Cyber Training Arena
+
+                        Cybersecurity Learning Arena
+
                     </h1>
 
+
+
+
+
                     <p id="pageSub">
-                        Complete defensive cybersecurity missions
-                        and investigate suspicious activity safely.
+
+                        Investigate, analyze and solve defensive
+
+                        cybersecurity incidents in a safe cyber range.
+
                     </p>
 
+
+
                 </div>
 
 
-                <!-- =========================================
-                     TOP STATUS BADGE
-                     ========================================= -->
+
+
 
                 <div
+
                     class="badge"
+
                     style="
+
                         margin-left:auto;
+
                         white-space:nowrap;
+
                     "
+
                     aria-label="Environment status"
+
                 >
-                    🧪 LAB MODE
+
+                    🧪 CYBER RANGE
+
                 </div>
+
+
 
             </header>
 
 
+
+
+
+
+
             <!-- =============================================
-                 WORKSPACE STATUS STRIP
+
+                 SOC STATUS BAR
+
                  ============================================= -->
 
+
+
             <section
-                aria-label="Workspace information"
-                style="
-                    padding:0 30px;
-                "
+
+                aria-label="SOC workspace information"
+
+                style="padding:0 30px"
+
             >
 
+
+
                 <div
+
                     class="card"
+
                     style="
+
                         padding:10px 14px;
+
                         border-radius:12px;
+
                         display:flex;
+
                         gap:18px;
+
                         align-items:center;
+
                         flex-wrap:wrap;
+
                         box-shadow:none;
+
                     "
+
                 >
 
+
+
+
+
+                    <span class="cv6-live-dot">
+
+                        Learning Workspace
+
+                    </span>
+
+
+
+
+
                     <span class="muted">
+
+
+
                         Environment:
+
+
+
                         <b style="color:var(--text)">
-                            Local Safe Lab
+
+                            Local Safe Cyber Range
+
                         </b>
+
+
+
                     </span>
 
+
+
+
+
                     <span class="muted">
+
+
+
                         Mode:
+
+
+
                         <b style="color:var(--text)">
-                            Defensive Training
+
+                            Guided Defensive Training
+
                         </b>
+
+
+
                     </span>
 
+
+
+
+
                     <span class="muted">
+
+
+
                         AI / OSINT:
-                        <b id="aiOsintStatus" class="warn">
+
+
+
+                        <b
+
+                            id="aiOsintStatus"
+
+                            class="warn"
+
+                        >
+
                             Checking
+
                         </b>
+
+
+
                     </span>
 
+
+
+
+
                     <span class="muted">
+
+
+
                         Backend:
-                        <b id="backendStatus" style="color:var(--accent)">
+
+
+
+                        <b
+
+                            id="backendStatus"
+
+                            style="color:var(--accent)"
+
+                        >
+
                             Checking...
+
                         </b>
+
+
+
                     </span>
 
+
+
+
+
                     <span class="muted">
+
+
+
                         Training:
-                        <b id="labCatalogStatus" style="color:var(--accent)">
-                            110 Practical Labs
+
+
+
+                        <b
+
+                            id="labCatalogStatus"
+
+                            style="color:var(--accent)"
+
+                        >
+
+                            110 Learning Labs
+
                         </b>
+
+
+
                     </span>
 
+
+
+
+
                     <span class="muted">
+
+
+
                         Levels:
+
+
+
                         <b style="color:var(--text)">
-                            Easy · Moderate · Hard
+
+                            Beginner · Easy · Moderate · Hard
+
                         </b>
+
+
+
                     </span>
+
+
 
                 </div>
+
+
 
             </section>
 
 
-            <!-- =============================================
-                 DYNAMIC TRAINING ROOM CONTENT
-                 ============================================= -->
+
+
+
+
+
+            <!-- =================================================
+
+                 SOC WORKSPACE HOOKS
+
+
+
+                 script.js can dynamically populate these elements
+
+                 when an execution-based practical, investigation or challenge lab is running.
+
+                 ================================================= -->
+
+
 
             <section
-                id="content"
-                aria-live="polite"
-                aria-label="Cybersecurity training workspace"
+
+                id="socWorkspace"
+
+                aria-label="SOC investigation workspace"
+
+                hidden
+
+                style="padding:18px 30px 0"
+
             >
+
+
+
+                <div class="cv6-workspace">
+
+
+
+
+
+                    <!-- =========================================
+
+                         CYBERBOX
+
+                         ========================================= -->
+
+
+
+                    <section
+
+                        class="cv6-terminal-shell"
+
+                        aria-label="CyberBox analyst terminal"
+
+                    >
+
+
+
+
+
+                        <div class="cv6-terminal-titlebar">
+
+
+
+                            <span>
+
+                                CyberLab AI :: CyberBox v7.1
+
+                            </span>
+
+
+
+                            <span
+
+                                id="cyberboxConnection"
+
+                                class="cv6-terminal-status"
+
+                            >
+
+                                CONNECTED
+
+                            </span>
+
+
+
+                        </div>
+
+
+
+
+
+                        <div
+
+                            id="cyberboxOutput"
+
+                            class="cv6-terminal-output"
+
+                            role="log"
+
+                            aria-live="polite"
+
+                            aria-label="CyberBox terminal output"
+
+                            tabindex="0"
+
+                        >
+
+CyberLab AI :: CyberBox v7.1
+
+
+
+Safe virtual analyst environment initialized.
+
+
+
+Use "help" to display available investigation commands.
+
+                        </div>
+
+
+
+
+
+                        <div class="cv6-commandbar">
+
+
+
+                            <span
+
+                                id="cyberboxPrompt"
+
+                                class="cv6-prompt"
+
+                            >
+
+                                analyst@cyberbox:\~
+
+                            </span>
+
+
+
+
+
+                            <input
+
+                                id="cyberboxCommand"
+
+                                class="cv6-command-input"
+
+                                type="text"
+
+                                autocomplete="off"
+
+                                autocapitalize="off"
+
+                                spellcheck="false"
+
+                                aria-label="CyberBox command"
+
+                                placeholder="Enter investigation command..."
+
+                            >
+
+
+
+                        </div>
+
+
+
+
+
+                        <div class="cv6-terminal-help">
+
+
+
+                            <span class="cv6-key">
+
+                                ↑ ↓ History
+
+                            </span>
+
+
+
+                            <span class="cv6-key">
+
+                                Tab Autocomplete
+
+                            </span>
+
+
+
+                            <span class="cv6-key">
+
+                                Ctrl + L Clear
+
+                            </span>
+
+
+
+                            <span class="cv6-key">
+
+                                help Commands
+
+                            </span>
+
+
+
+                        </div>
+
+
+
+                    </section>
+
+
+
+
+
+
+
+                    <!-- =========================================
+
+                         SOC CASE PANEL
+
+                         ========================================= -->
+
+
+
+                    <aside
+
+                        class="cv6-case-panel"
+
+                        aria-label="SOC case information"
+
+                    >
+
+
+
+
+
+                        <div class="cv6-case-header">
+
+
+
+                            <div class="muted">
+
+                                ACTIVE INVESTIGATION
+
+                            </div>
+
+
+
+
+
+                            <div
+
+                                id="socCaseId"
+
+                                class="cv6-case-id"
+
+                            >
+
+                                CASE — NOT STARTED
+
+                            </div>
+
+
+
+                        </div>
+
+
+
+
+
+                        <div class="cv6-case-body">
+
+
+
+
+
+                            <!-- CASE STATS -->
+
+
+
+                            <div class="cv6-case-stat-grid">
+
+
+
+
+
+                                <div class="cv6-case-stat">
+
+
+
+                                    <span class="muted">
+
+                                        Difficulty
+
+                                    </span>
+
+
+
+                                    <strong id="socDifficulty">
+
+                                        —
+
+                                    </strong>
+
+
+
+                                </div>
+
+
+
+
+
+                                <div class="cv6-case-stat">
+
+
+
+                                    <span class="muted">
+
+                                        Target
+
+                                    </span>
+
+
+
+                                    <strong
+
+                                        id="socTarget"
+
+                                        style="
+
+                                            font-family:Consolas,monospace;
+
+                                            font-size:13px;
+
+                                        "
+
+                                    >
+
+                                        —
+
+                                    </strong>
+
+
+
+                                </div>
+
+
+
+
+
+                                <div class="cv6-case-stat">
+
+
+
+                                    <span class="muted">
+
+                                        Evidence
+
+                                    </span>
+
+
+
+                                    <strong id="socEvidenceCount">
+
+                                        0
+
+                                    </strong>
+
+
+
+                                </div>
+
+
+
+
+
+                                <div class="cv6-case-stat">
+
+
+
+                                    <span class="muted">
+
+                                        XP
+
+                                    </span>
+
+
+
+                                    <strong id="socXP">
+
+                                        0
+
+                                    </strong>
+
+
+
+                                </div>
+
+
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <!-- INVESTIGATION PROGRESS -->
+
+
+
+                            <div>
+
+
+
+                                <div
+
+                                    style="
+
+                                        display:flex;
+
+                                        justify-content:space-between;
+
+                                        gap:10px;
+
+                                        margin-bottom:7px;
+
+                                    "
+
+                                >
+
+
+
+                                    <b>
+
+                                        Investigation Progress
+
+                                    </b>
+
+
+
+                                    <span
+
+                                        id="socProgressText"
+
+                                        class="muted"
+
+                                    >
+
+                                        0%
+
+                                    </span>
+
+
+
+                                </div>
+
+
+
+
+
+                                <div class="cv6-progress">
+
+
+
+                                    <span
+
+                                        id="socProgressBar"
+
+                                        style="width:0%"
+
+                                    >
+
+                                    </span>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <!-- OBJECTIVES -->
+
+
+
+                            <div>
+
+
+
+                                <b>
+
+                                    Objectives
+
+                                </b>
+
+
+
+                                <div
+
+                                    id="socObjectives"
+
+                                    class="cv6-objectives"
+
+                                    style="margin-top:8px"
+
+                                >
+
+
+
+                                    <div class="cv6-objective">
+
+
+
+                                        <span>
+
+                                            ○
+
+                                        </span>
+
+
+
+                                        <span>
+
+                                            Start an execution-based lab to
+
+                                            load investigation objectives.
+
+                                        </span>
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <!-- EVIDENCE -->
+
+
+
+                            <div>
+
+
+
+                                <b>
+
+                                    Collected Evidence
+
+                                </b>
+
+
+
+                                <div
+
+                                    id="socEvidence"
+
+                                    class="cv6-evidence-stack"
+
+                                    style="margin-top:8px"
+
+                                >
+
+
+
+                                    <div class="cv6-evidence-row">
+
+
+
+                                        <span>
+
+                                            ◇
+
+                                        </span>
+
+
+
+                                        <span class="muted">
+
+                                            No evidence collected.
+
+                                        </span>
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+                        </div>
+
+
+
+                    </aside>
+
+
+
+                </div>
+
+
+
+            </section>
+
+
+
+
+
+
+
+            <!-- =================================================
+
+                 EVIDENCE GRAPH / INCIDENT CORRELATION
+
+                 ================================================= -->
+
+
+
+            <section
+
+                id="evidenceGraphSection"
+
+                aria-label="Evidence correlation graph"
+
+                hidden
+
+                style="padding:18px 30px 0"
+
+            >
+
+
 
                 <div class="card">
 
-                    <h2>
-                        Loading CyberLab AI...
-                    </h2>
 
-                    <p class="muted">
-                        Preparing the training environment.
-                    </p>
+
+                    <div
+
+                        style="
+
+                            display:flex;
+
+                            justify-content:space-between;
+
+                            align-items:center;
+
+                            gap:12px;
+
+                            flex-wrap:wrap;
+
+                        "
+
+                    >
+
+
+
+                        <div>
+
+
+
+                            <h3 style="margin-bottom:4px">
+
+                                Digital Evidence Graph
+
+                            </h3>
+
+
+
+                            <div class="muted">
+
+                                Correlate discovered indicators,
+
+                                artifacts and incident evidence.
+
+                            </div>
+
+
+
+                        </div>
+
+
+
+
+
+                        <span
+
+                            id="evidenceGraphStatus"
+
+                            class="badge"
+
+                        >
+
+                            0 Indicators
+
+                        </span>
+
+
+
+                    </div>
+
+
+
+
+
+                    <div
+
+                        id="evidenceGraph"
+
+                        class="cv6-evidence-graph"
+
+                        style="margin-top:14px"
+
+                    >
+
+
+
+                        <div
+
+                            class="cv6-node"
+
+                            id="evidenceCaseNode"
+
+                        >
+
+                            🗂️ Investigation Case
+
+                        </div>
+
+
+
+                    </div>
+
+
 
                 </div>
 
+
+
             </section>
+
+
+
+
+
+
+
+            <!-- =================================================
+
+                 DYNAMIC MODULE / LAB CONTENT
+
+
+
+                 script.js v7.1 dynamically renders backend curriculum:
+
+                 - Dashboard
+
+                 - Phishing
+
+                 - Investigator
+
+                 - XSS
+
+                 - SQLi
+
+                 - Password
+
+                 - Malware
+
+                 - Virus
+
+                 - Ransomware
+
+                 - Social Engineering
+
+                 - Weak Credentials
+
+                 - Data Leakage
+
+                 - Quiz
+
+                 - Certificate
+
+                 - 110 backend-authoritative labs
+
+                 ================================================= -->
+
+
+
+            <section
+
+                id="content"
+
+                aria-live="polite"
+
+                aria-label="Cybersecurity training workspace"
+
+            >
+
+
+
+                <div class="card">
+
+
+
+                    <h2>
+
+                        Loading CyberLab AI...
+
+                    </h2>
+
+
+
+                    <p class="muted">
+
+                        Preparing the SOC training environment,
+
+                        CyberBox and investigation modules.
+
+                    </p>
+
+
+
+                </div>
+
+
+
+            </section>
+
+
+
 
 
         </main>
 
+
+
     </div>
 
 
-    <!-- ====================================================
-         TOAST NOTIFICATION
-         ==================================================== -->
+
+
+
+
+
+    <!-- =====================================================
+
+         TOAST
+
+         ===================================================== -->
+
+
 
     <div
+
         id="toast"
+
         class="toast"
+
         role="status"
+
         aria-live="polite"
+
         aria-atomic="true"
+
     >
+
     </div>
 
 
-    <!-- ====================================================
-         NOSCRIPT FALLBACK
-         ==================================================== -->
+
+
+
+
+
+    <!-- =====================================================
+
+         NOSCRIPT
+
+         ===================================================== -->
+
+
 
     <noscript>
 
+
+
         <div
+
             style="
+
                 margin:20px;
+
                 padding:18px;
+
                 border:1px solid #ff647c;
+
                 border-radius:12px;
+
                 font-family:Arial,sans-serif;
+
             "
+
         >
+
+
+
             JavaScript is required to run the CyberLab AI
+
             training environment.
+
+
+
         </div>
+
+
 
     </noscript>
 
 
-    <!-- ====================================================
-         JAVASCRIPT
-         ==================================================== -->
-
-    <script src="/static/script.js" defer></script>
 
 
-    <!-- ====================================================
-         MOBILE MENU ACCESSIBILITY
-         ==================================================== -->
+
+
+
+    <!-- =====================================================
+
+         MAIN APPLICATION JAVASCRIPT
+
+         ===================================================== -->
+
+
+
+    <script
+
+        src="/static/script.js"
+
+        defer
+
+    ></script>
+
+
+
+
+
+
+
+    <!-- =====================================================
+
+         MOBILE NAVIGATION ACCESSIBILITY
+
+         ===================================================== -->
+
+
 
     <script>
 
+
+
         (() => {
+
+
 
             const menuButton =
-                document.getElementById(
-                    'menuBtn'
-                );
+
+                document.getElementById('menuBtn');
+
+
 
             const sidebar =
-                document.getElementById(
-                    'sidebar'
-                );
+
+                document.getElementById('sidebar');
+
+
+
+
 
             if (
+
                 !menuButton ||
+
                 !sidebar
+
             ) {
+
                 return;
+
             }
 
+
+
+
+
             menuButton.addEventListener(
+
                 'click',
+
                 () => {
 
+
+
                     window.setTimeout(() => {
+
+
+
                         const expanded =
+
                             sidebar.classList.contains('open');
 
+
+
+
+
                         menuButton.setAttribute(
+
                             'aria-expanded',
+
                             expanded ? 'true' : 'false'
+
                         );
+
+
+
                     }, 0);
 
+
+
                 }
+
             );
 
+
+
+
+
+            /*
+
+             * Keep accessibility state correct if the
+
+             * sidebar is closed by script.js.
+
+             */
+
+
+
+            const observer =
+
+                new MutationObserver(() => {
+
+
+
+                    menuButton.setAttribute(
+
+                        'aria-expanded',
+
+                        sidebar.classList.contains('open')
+
+                            ? 'true'
+
+                            : 'false'
+
+                    );
+
+
+
+                });
+
+
+
+
+
+            observer.observe(
+
+                sidebar,
+
+                {
+
+                    attributes: true,
+
+                    attributeFilter: ['class']
+
+                }
+
+            );
+
+
+
         })();
+
+
 
     </script>
 
 
 
-    <!-- ====================================================
-         DYNAMIC BACKEND / LAB STATUS
-         ==================================================== -->
+
+
+
+
+    <!-- =====================================================
+
+         BACKEND / AI / LAB STATUS
+
+         ===================================================== -->
+
+
 
     <script>
-        (() => {
-            const platformStatus =
-                document.getElementById('platformStatus');
-            const platformDetail =
-                document.getElementById('platformDetail');
-            const backendStatus =
-                document.getElementById('backendStatus');
-            const aiOsintStatus =
-                document.getElementById('aiOsintStatus');
-            const labCatalogStatus =
-                document.getElementById('labCatalogStatus');
 
-            const setState = (online, data = null) => {
+
+
+        (() => {
+
+
+
+            const platformStatus =
+
+                document.getElementById(
+
+                    'platformStatus'
+
+                );
+
+
+
+            const platformDetail =
+
+                document.getElementById(
+
+                    'platformDetail'
+
+                );
+
+
+
+            const backendStatus =
+
+                document.getElementById(
+
+                    'backendStatus'
+
+                );
+
+
+
+            const aiOsintStatus =
+
+                document.getElementById(
+
+                    'aiOsintStatus'
+
+                );
+
+
+
+            const labCatalogStatus =
+
+                document.getElementById(
+
+                    'labCatalogStatus'
+
+                );
+
+
+
+
+
+            /*
+
+             * Update platform status.
+
+             */
+
+
+
+            const setState = (
+
+                online,
+
+                data = null
+
+            ) => {
+
+
+
                 if (platformStatus) {
+
+
+
                     platformStatus.textContent =
-                        online ? '● ONLINE' : '● OFFLINE';
+
+                        online
+
+                            ? '● ONLINE'
+
+                            : '● OFFLINE';
+
+
+
                     platformStatus.className =
-                        online ? 'ok' : 'bad';
+
+                        online
+
+                            ? 'ok'
+
+                            : 'bad';
+
+
+
                 }
+
+
+
+
 
                 if (platformDetail) {
+
+
+
                     platformDetail.textContent =
+
                         online
+
                             ? 'Local backend connected'
+
                             : 'Backend unavailable';
+
+
+
                 }
+
+
+
+
 
                 if (backendStatus) {
+
+
+
                     backendStatus.textContent =
+
                         online
+
                             ? `FastAPI ${data?.version || ''}`.trim()
+
                             : 'Disconnected';
+
+
+
                 }
+
+
+
+
 
                 if (aiOsintStatus) {
+
+
+
                     aiOsintStatus.textContent =
-                        online ? 'Ready' : 'Unavailable';
+
+                        online
+
+                            ? 'Ready'
+
+                            : 'Unavailable';
+
+
+
                     aiOsintStatus.className =
-                        online ? 'ok' : 'bad';
+
+                        online
+
+                            ? 'ok'
+
+                            : 'bad';
+
+
+
                 }
 
-                if (labCatalogStatus && !online) {
+
+
+
+
+                if (
+
+                    labCatalogStatus &&
+
+                    !online
+
+                ) {
+
+
+
                     labCatalogStatus.textContent =
+
                         'Backend connection required';
-                    labCatalogStatus.className = 'bad';
+
+
+
+                    labCatalogStatus.className =
+
+                        'bad';
+
+
+
                 }
+
+
+
             };
 
-            const checkBackend = async () => {
-                try {
-                    const response = await fetch(
-                        '/api/health',
-                        {
-                            method: 'GET',
-                            headers: {
-                                'Accept': 'application/json'
-                            },
-                            cache: 'no-store'
-                        }
-                    );
 
-                    if (!response.ok) {
-                        throw new Error(
-                            `HTTP ${response.status}`
+
+
+
+
+
+            /*
+
+             * Check FastAPI backend.
+
+             */
+
+
+
+            const checkBackend =
+
+                async () => {
+
+
+
+                    try {
+
+
+
+                        const response =
+
+                            await fetch(
+
+                                '/api/health',
+
+                                {
+
+                                    method: 'GET',
+
+
+
+                                    headers: {
+
+                                        'Accept':
+
+                                            'application/json'
+
+                                    },
+
+
+
+                                    cache: 'no-store'
+
+                                }
+
+                            );
+
+
+
+
+
+                        if (!response.ok) {
+
+
+
+                            throw new Error(
+
+                                `HTTP ${response.status}`
+
+                            );
+
+
+
+                        }
+
+
+
+
+
+                        const data =
+
+                            await response.json();
+
+
+
+
+
+                        setState(
+
+                            data?.status === 'ok',
+
+                            data
+
                         );
+
+
+
+
+
+                    } catch (error) {
+
+
+
+                        setState(false);
+
+
+
                     }
 
-                    const data = await response.json();
-                    setState(
-                        data?.status === 'ok',
-                        data
-                    );
-                } catch (error) {
-                    setState(false);
-                }
-            };
+
+
+                };
+
+
+
+
 
             checkBackend();
-            window.setInterval(checkBackend, 30000);
+
+
+
+
+
+            /*
+
+             * Health polling.
+
+             */
+
+
+
+            window.setInterval(
+
+                checkBackend,
+
+                30000
+
+            );
+
+
+
         })();
+
+
+
     </script>
 
+
+
+
+
+
+
+    <!-- =====================================================
+
+         CYBERBOX WORKSPACE HELPERS
+
+
+
+         These helpers only control presentation.
+
+         Actual investigation / flag validation should remain
+
+         in script.js + FastAPI backend.
+
+         ===================================================== -->
+
+
+
+    <script>
+
+
+
+        (() => {
+
+
+
+            /*
+
+             * Public UI helper used by script.js when a
+
+             * practical CyberBox session starts.
+
+             */
+
+
+
+            window.showCyberBoxWorkspace =
+
+                function () {
+
+
+
+                    const workspace =
+
+                        document.getElementById(
+
+                            'socWorkspace'
+
+                        );
+
+
+
+                    const graph =
+
+                        document.getElementById(
+
+                            'evidenceGraphSection'
+
+                        );
+
+
+
+
+
+                    if (workspace) {
+
+                        workspace.hidden = false;
+
+                    }
+
+
+
+
+
+                    if (graph) {
+
+                        graph.hidden = false;
+
+                    }
+
+
+
+                };
+
+
+
+
+
+            /*
+
+             * Hide workspace when leaving a lab.
+
+             */
+
+
+
+            window.hideCyberBoxWorkspace =
+
+                function () {
+
+
+
+                    const workspace =
+
+                        document.getElementById(
+
+                            'socWorkspace'
+
+                        );
+
+
+
+                    const graph =
+
+                        document.getElementById(
+
+                            'evidenceGraphSection'
+
+                        );
+
+
+
+
+
+                    if (workspace) {
+
+                        workspace.hidden = true;
+
+                    }
+
+
+
+
+
+                    if (graph) {
+
+                        graph.hidden = true;
+
+                    }
+
+
+
+                };
+
+
+
+
+
+            /*
+
+             * Basic SOC case display update.
+
+             * Backend/script.js remains authoritative.
+
+             */
+
+
+
+            window.updateSOCWorkspace =
+
+                function (state = {}) {
+
+
+
+                    const setText =
+
+                        (id, value) => {
+
+
+
+                            const element =
+
+                                document.getElementById(id);
+
+
+
+                            if (
+
+                                element &&
+
+                                value !== undefined &&
+
+                                value !== null
+
+                            ) {
+
+                                element.textContent =
+
+                                    String(value);
+
+                            }
+
+
+
+                        };
+
+
+
+
+
+                    setText(
+
+                        'socCaseId',
+
+                        state.caseId
+
+                    );
+
+
+
+                    setText(
+
+                        'socDifficulty',
+
+                        state.difficulty
+
+                    );
+
+
+
+                    setText(
+
+                        'socTarget',
+
+                        state.target
+
+                    );
+
+
+
+                    setText(
+
+                        'socEvidenceCount',
+
+                        state.evidenceCount
+
+                    );
+
+
+
+                    setText(
+
+                        'socXP',
+
+                        state.xp
+
+                    );
+
+
+
+
+
+                    const progress =
+
+                        Math.max(
+
+                            0,
+
+                            Math.min(
+
+                                100,
+
+                                Number(
+
+                                    state.progress || 0
+
+                                )
+
+                            )
+
+                        );
+
+
+
+
+
+                    setText(
+
+                        'socProgressText',
+
+                        `${progress}%`
+
+                    );
+
+
+
+
+
+                    const progressBar =
+
+                        document.getElementById(
+
+                            'socProgressBar'
+
+                        );
+
+
+
+
+
+                    if (progressBar) {
+
+
+
+                        progressBar.style.width =
+
+                            `${progress}%`;
+
+
+
+                    }
+
+
+
+                };
+
+
+
+        })();
+
+
+
+    </script>
+
+
+
+
+
 </body>
+
+
 
 </html>
