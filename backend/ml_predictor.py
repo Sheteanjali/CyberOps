@@ -505,3 +505,22 @@ def predict(
                 "phishing detection model"
             )
     }
+
+# Advanced XAI helper
+def explain_prediction(features,top_n=10):
+    from .model_explainability import explain
+    _validate_features(features)
+    return explain(MODEL,FEATURES,features,top_n)
+
+# ============================================================
+# ADVANCED MODEL INTELLIGENCE INTERFACE - v3.0
+# ============================================================
+ENGINE_VERSION="3.0.0"
+def model_metadata():
+    classes=getattr(MODEL,"classes_",None)
+    return {"engine_version":ENGINE_VERSION,"model_type":MODEL_TYPE,"model_file":MODEL_PATH.name,"feature_count":len(FEATURES),"features":list(FEATURES),"classes":list(classes) if classes is not None else None,"supports_probability":hasattr(MODEL,"predict_proba"),"loaded":True}
+def correlation_view(result):
+    result=result or {}
+    return {"engine":"ml_predictor","engine_version":ENGINE_VERSION,"available":bool(result.get("model_loaded")),"prediction":result.get("prediction"),"predicted_class":result.get("predicted_class"),"phishing_probability":result.get("phishing_probability"),"legitimate_probability":result.get("legitimate_probability"),"confidence":result.get("confidence"),"model_label":result.get("model_label"),"model_type":result.get("model_type"),"feature_count":result.get("feature_count"),"prediction_source":result.get("prediction_source")}
+def capabilities():
+    return {"engine_version":ENGINE_VERSION,"live_model_inference":True,"synthetic_predictions":False,"strict_feature_validation":True,"xai":True,"correlation_ready":True}

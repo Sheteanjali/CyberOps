@@ -775,3 +775,19 @@ def calculate(
             )
         ]
     }
+
+# ============================================================
+# ADVANCED RISK INTELLIGENCE INTERFACE - v3.0
+# ============================================================
+ENGINE_VERSION="3.0.0"
+def correlation_view(result):
+    """Normalize calculate() output for evidence correlation and reporting."""
+    result=result or {}
+    contributions=[]
+    for index,item in enumerate(result.get("contributions") or [],1):
+        if not isinstance(item,dict):continue
+        row=dict(item);row.setdefault("evidence_id",f"RISK-{index:03d}");contributions.append(row)
+    coverage=result.get("evidence_coverage") or {}
+    return {"engine":"risk_score","engine_version":ENGINE_VERSION,"risk_score":result.get("risk_score"),"risk_level":result.get("risk_level"),"verdict":result.get("verdict"),"ml_probability":result.get("ml_probability"),"evidence_score":result.get("evidence_score"),"contributions":contributions,"top_contributors":result.get("top_contributors") or [],"coverage":coverage,"scoring_method":result.get("scoring_method"),"notes":result.get("notes") or []}
+def capabilities():
+    return {"engine_version":ENGINE_VERSION,"hybrid_scoring":True,"evidence_weight":0.60,"ml_weight":0.40,"missing_evidence_is_clean":False,"correlation_ready":True}

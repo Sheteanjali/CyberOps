@@ -10,7 +10,7 @@
 
 #
 
-# Version: 8.0.0
+# Version: 11.0.0
 
 #
 
@@ -86,11 +86,35 @@ from .ssl_analyzer import analyze_ssl
 
 from .threat_intel import analyze_reputation
 
-from .ml_predictor import predict
+from .ml_predictor import predict, explain_prediction
 
 from .risk_score import calculate
 
 from .ai_explanation import generate
+
+from .evidence_correlation import correlate as correlate_evidence, build_relationship_graph as build_correlation_graph, capabilities as correlation_capabilities
+
+from .case_engine import (
+
+    create_case,
+
+    get_case,
+
+    list_cases,
+
+    add_note,
+
+    attach_analysis,
+    attach_relationship_graph,
+    get_relationship_graph,
+    verify_relationship_graph,
+    relationship_summary,
+
+    summary as case_summary,
+
+    capabilities as case_capabilities,
+
+)
 
 # ============================================================
 
@@ -172,7 +196,7 @@ app = FastAPI(
 
     ),
 
-    version="9.0.0"
+    version="11.0.0"
 
 )
 
@@ -1874,7 +1898,7 @@ def health():
 
         "version":
 
-            "9.0.0",
+            "11.0.0",
 
         "backend":
 
@@ -1947,6 +1971,20 @@ def analyze(
         timezone.utc
 
     )
+
+    case = create_case(
+
+        req.url,
+
+        case_type="Phishing Investigation",
+
+        title="AI/OSINT Phishing Investigation",
+
+        metadata={"api":"/api/analyze","backend_version":"11.0.0"}
+
+    )
+
+    case_id = case["case_id"]
 
     try:
 
@@ -2264,6 +2302,71 @@ def analyze(
 
         # ====================================================
 
+        # 9. MODEL EXPLAINABILITY + MULTI-SOURCE CORRELATION
+
+        # ====================================================
+
+        try:
+
+            xai_data = explain_prediction(url_data["features"],top_n=10)
+
+        except Exception as exc:
+
+            xai_data = {"available":False,"reason":str(exc)}
+
+        correlation_data = correlate_evidence(
+
+            url_features=url_data,
+
+            osint=osint_data,
+
+            domain_info=domain_data,
+
+            ssl_info=ssl_data,
+
+            threat_intel=threat_data,
+
+            ml=ml_data,
+
+            risk=risk_data,
+
+            xai=xai_data
+
+        )
+
+        case_data = attach_analysis(
+
+            case_id,
+
+            risk=risk_data,
+
+            ml=ml_data,
+
+            xai=xai_data,
+
+            correlation=correlation_data,
+
+            actor="analysis_pipeline"
+
+        )
+
+        # ====================================================
+
+        # ====================================================
+        # RELATIONSHIP GRAPH
+        # ====================================================
+        try:
+            relationship_graph=build_correlation_graph(
+                url=normalized_url,url_features=url_data,osint=osint_data,
+                domain_info=domain_data,ssl_info=ssl_data,threat_intel=threat_data,
+                ml=ml_data,risk=risk_data,xai=xai_data,case=case_data
+            )
+            case_data=attach_relationship_graph(case_id,relationship_graph,actor="analysis_pipeline")
+            relationship_graph_available=True
+        except Exception as exc:
+            relationship_graph={"available":False,"status":"Unavailable","error":str(exc),"nodes":[],"edges":[]}
+            relationship_graph_available=False
+
         # ANALYSIS STATUS
 
         # ====================================================
@@ -2349,6 +2452,18 @@ def analyze(
                 True,
 
             "ai_explanation":
+
+                True,
+
+            "model_explainability":
+
+                bool(xai_data) and xai_data.get("available",True) is not False,
+
+            "evidence_correlation":
+
+                True,
+
+            "case_management":
 
                 True
 
@@ -2456,7 +2571,7 @@ def analyze(
 
                 "backend_version":
 
-                    "8.0.0"
+                    "11.0.0"
 
             },
 
@@ -2578,6 +2693,32 @@ def analyze(
 
                 ai_data,
 
+            "xai":
+
+                xai_data,
+
+            "evidence_correlation":
+
+                correlation_data,
+
+            "relationship_graph": relationship_graph,
+
+            "case": {
+
+                "case_id": case_data.get("case_id"),
+
+                "status": case_data.get("status"),
+
+                "severity": case_data.get("severity"),
+
+                "evidence_fingerprint": case_data.get("evidence_fingerprint"),
+                "graph_fingerprint": (case_data.get("relationship_graph") or {}).get("graph_fingerprint"),
+                "relationship_graph_available": bool(case_data.get("relationship_graph")),
+
+                "statistics": case_data.get("statistics")
+
+            },
+
             # ------------------------------------------------
 
             # COMPACT SOC CORRELATION SUMMARY
@@ -2627,6 +2768,22 @@ def analyze(
                         "evidence_coverage"
 
                     ),
+
+                "correlation_confidence":
+
+                    correlation_data.get("confidence"),
+
+                "supporting_evidence":
+
+                    correlation_data.get("supporting_evidence",[]),
+
+                "conflicting_evidence":
+
+                    correlation_data.get("conflicting_evidence",[]),
+
+                "evidence_gaps":
+
+                    correlation_data.get("evidence_gaps",[]),
 
                 "ai_explanation":
 
@@ -2783,30 +2940,185 @@ def index():
         index_file
 
     )
+
 # ============================================================
+
 # BACKEND-AUTHORITATIVE LEARNING API — v9.0
+
 # ============================================================
+
 class LearningStartRequest(BaseModel):
+
     module: str = Field(...,min_length=2,max_length=32)
+
 class LearningAnswerRequest(BaseModel):
+
     session_id: str = Field(...,min_length=8,max_length=80)
+
     item_id: str = Field(...,min_length=4,max_length=80)
+
     choice: str = Field(...,min_length=1,max_length=120)
+
 @app.get("/api/learning/{module}")
+
 def api_learning_catalog(module: str):
+
     try: return learning_catalog(module.strip().lower())
+
     except ValueError as exc: raise HTTPException(status_code=404,detail=str(exc))
+
 @app.post("/api/learning/start")
+
 def api_learning_start(req: LearningStartRequest):
+
     try: return start_learning(req.module.strip().lower())
+
     except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
+
 @app.post("/api/learning/answer")
+
 def api_learning_answer(req: LearningAnswerRequest):
+
     try: return answer_learning(req.session_id,req.item_id,req.choice)
+
     except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
+
 @app.get("/api/learning/{session_id}/progress")
+
 def api_learning_progress(session_id: str):
+
     try: return learning_progress(session_id)
+
     except ValueError as exc: raise HTTPException(status_code=404,detail=str(exc))
 
+# ============================================================
 
+# ADVANCED SOC / XAI CAPABILITIES
+
+# ============================================================
+
+from .advanced_intelligence import correlate as correlate_case
+
+from .report_engine import json_report,ioc_csv,markdown_report
+
+from .audit_engine import record as audit_record,recent as recent_audit
+
+class AdvancedCaseRequest(BaseModel):
+
+    url: str=Field(...,min_length=3,max_length=2048)
+
+    url_analysis: Dict[str,Any]=Field(default_factory=dict)
+
+    osint: Dict[str,Any]=Field(default_factory=dict)
+
+    domain: Dict[str,Any]=Field(default_factory=dict)
+
+    ssl: Dict[str,Any]=Field(default_factory=dict)
+
+    threat_intel: Dict[str,Any]=Field(default_factory=dict)
+
+    ml: Dict[str,Any]=Field(default_factory=dict)
+
+    risk: Dict[str,Any]=Field(default_factory=dict)
+
+    ai: Dict[str,Any]=Field(default_factory=dict)
+
+@app.post("/api/advanced/correlate")
+
+def advanced_correlate(req:AdvancedCaseRequest):
+
+    case=correlate_case(req.url,req.url_analysis,req.osint,req.domain,req.ssl,req.threat_intel,req.ml,req.risk,req.ai)
+
+    audit_record("advanced_case_correlated",{"fingerprint":case["evidence_fingerprint"],"target_host":__import__("urllib.parse",fromlist=["urlparse"]).urlparse(req.url).hostname})
+
+    return case
+
+@app.post("/api/advanced/report")
+
+def advanced_report(req:AdvancedCaseRequest):
+
+    case=correlate_case(req.url,req.url_analysis,req.osint,req.domain,req.ssl,req.threat_intel,req.ml,req.risk,req.ai)
+
+    return {"case":case,"markdown":markdown_report(case),"json":json_report(case),"ioc_csv":ioc_csv(case)}
+
+@app.get("/api/advanced/capabilities")
+
+def advanced_capabilities():
+
+    return {"project":"AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection","edition":"Ultimate v5","capabilities":["Live passive URL/DNS/IP/RDAP/TLS investigation","Threat-intelligence correlation","Trained ML phishing inference","Evidence-grounded AI/XAI explanation","Cross-source confidence and conflict-aware correlation","IOC extraction and export","Evidence fingerprinting","Professional SOC report generation","Safe CyberLab learning and practical labs","Server-side dynamic evidence and flags"],"safety":"Passive defensive investigation plus isolated fictional training labs; no public-system exploitation."}
+
+@app.get("/api/advanced/audit")
+
+def advanced_audit(limit:int=50):
+
+    return {"events":recent_audit(limit)}
+
+# ============================================================
+
+# ADVANCED CASE MANAGEMENT API — v10.0
+
+# ============================================================
+
+class CaseNoteRequest(BaseModel):
+
+    note: str=Field(...,min_length=1,max_length=8000)
+
+    analyst: Optional[str]=Field(default=None,max_length=200)
+
+@app.get("/api/cases")
+
+def api_cases(status:Optional[str]=None,severity:Optional[str]=None,limit:int=100):
+
+    return {"cases":list_cases(status=status,severity=severity,limit=limit)}
+
+@app.get("/api/cases/{case_id}")
+
+def api_case(case_id:str):
+
+    case=get_case(case_id)
+
+    if not case:raise HTTPException(status_code=404,detail="Case not found.")
+
+    return case
+
+@app.get("/api/cases/{case_id}/summary")
+
+def api_case_summary(case_id:str):
+
+    try:return case_summary(case_id)
+
+    except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
+
+@app.post("/api/cases/{case_id}/notes")
+
+def api_case_note(case_id:str,req:CaseNoteRequest):
+
+    try:return add_note(case_id,req.note,req.analyst)
+
+    except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
+
+    except ValueError as exc:raise HTTPException(status_code=400,detail=str(exc))
+
+@app.get("/api/cases/{case_id}/relationships")
+def api_case_relationships(case_id:str):
+    try:
+        graph=get_relationship_graph(case_id)
+        if not graph:raise HTTPException(status_code=404,detail="No relationship graph attached to this case.")
+        return graph
+    except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
+
+@app.get("/api/cases/{case_id}/relationships/summary")
+def api_case_relationship_summary(case_id:str):
+    try:return relationship_summary(case_id)
+    except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
+
+@app.get("/api/cases/{case_id}/relationships/verify")
+def api_case_relationship_verify(case_id:str):
+    try:return verify_relationship_graph(case_id)
+    except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
+
+@app.get("/api/intelligence/capabilities")
+
+def intelligence_capabilities():
+
+    return {"evidence_correlation":correlation_capabilities(),"case_management":case_capabilities(),"relationship_graph":{"enabled":True,"integrated_with_analysis":True,"case_endpoints":True}}

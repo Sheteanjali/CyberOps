@@ -5657,7 +5657,6 @@ window.v8SubmitFlag=async()=>{
 /* Replace legacy per-module screens with the backend-authoritative v8 room. */
 for(const module of CYBERLAB_V8_MODULES){renderers[module]=()=>renderV8Module(module);}
 
-
 /* ============================================================
 File Name: script.js
 Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
@@ -5678,7 +5677,6 @@ window.v9LearningComplete=()=>{document.getElementById('content').innerHTML=`<di
 window.v9OpenLabs=()=>{const labs=v9Labs(CYBERLAB_V9.catalog,CYBERLAB_V9.module).slice(0,10);document.getElementById('content').innerHTML=`<div class="labs-stage"><div class="labs-stage-head"><div><span class="badge">PRACTICAL STAGE</span><h2>${v9e(CYBERLAB_V9.learning?.module_title||'Room')} — 10 Practical Labs</h2></div><button class="btn secondary" onclick="v9RenderLearningHome()">← Learning</button></div><div class="practical-lab-grid">${labs.map((l,i)=>`<div class="practical-lab-card"><span class="lab-number">LAB ${String(i+1).padStart(2,'0')}</span><h3>${v9e(l.title||l.name||`Lab ${i+1}`)}</h3><p>${v9e(l.description||'Hands-on defensive investigation using the isolated CyberBox.')}</p><div class="lab-card-actions"><span class="pill">${v9e(l.difficulty||'Practical')}</span><button class="btn" onclick="v8StartLab('${v9e(l.lab_id||l.id)}')">Start Lab</button></div></div>`).join('')}</div></div>`};
 window.v9Investigate=async()=>{const input=document.getElementById('v9OsintUrl'),box=document.getElementById('v9OsintResults');const url=input?.value?.trim();if(!url)return toast?.('Enter a suspicious URL first.');box.innerHTML='<div class="investigator-results">Running real passive investigation...</div>';try{const d=await v9Json('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});const pick=(o,...keys)=>{for(const k of keys)if(o?.[k]!==undefined&&o?.[k]!==null)return o[k];return 'Unavailable'};const block=(title,value)=>`<div class="investigator-result-card"><h4>${title}</h4><pre class="muted" style="white-space:pre-wrap;margin:0">${v9e(typeof value==='string'?value:JSON.stringify(value,null,2))}</pre></div>`;box.innerHTML=`<div class="investigator-results"><div class="investigator-result-grid">${block('URL Analysis',pick(d,'url_analysis','url','features'))}${block('DNS / IP OSINT',pick(d,'osint','dns','host_intelligence'))}${block('Domain / RDAP',pick(d,'domain','domain_analysis','rdap'))}${block('SSL / TLS',pick(d,'ssl','tls','ssl_analysis'))}${block('Threat Intelligence',pick(d,'threat_intel','reputation'))}${block('ML Prediction',pick(d,'ml','prediction','ml_prediction'))}${block('Risk Correlation',pick(d,'risk','risk_score'))}${block('AI Explanation',pick(d,'ai_explanation','explanation','recommendation'))}</div></div>`}catch(e){box.innerHTML=`<div class="clue bad"><b>Investigation failed.</b><br>${v9e(e.message)}</div>`}};
 window.addEventListener('DOMContentLoaded',()=>{if(typeof renderers!=='undefined'){['phishing','investigator','xss','sqli','password','malware','virus','ransomware','social','weak','leakage'].forEach(m=>{renderers[m]=()=>v9OpenRoom(m)})}});
-
 
 /* ============================================================
 File Name: script.js
@@ -5773,7 +5771,6 @@ window.cl10investigate=async()=>{
 `;document.head.appendChild(s)})();
 window.addEventListener('DOMContentLoaded',()=>{if(typeof renderers!=='undefined')CL10_MODULES.forEach(m=>renderers[m]=()=>cl10room(m))});
 if(typeof renderers!=='undefined')CL10_MODULES.forEach(m=>renderers[m]=()=>cl10room(m));
-
 
 /* ============================================================
 File Name: script.js
@@ -5893,7 +5890,6 @@ async function m11Open(module){
  const apply=()=>{if(typeof renderers!=='undefined')M11_IDS.forEach(m=>renderers[m]=()=>m11Open(m))};
  apply();window.addEventListener('DOMContentLoaded',apply);
 })();
-
 
 /* ============================================================
 File Name: script.js
@@ -6040,3 +6036,231 @@ function m11Shell(sim){return v15Shell(sim)}
 (function(){if(document.getElementById('v15Css'))return;const s=document.createElement('style');s.id='v15Css';s.textContent=`
 .v15-room{gap:20px}.v15-lab-cta{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px;border:1px solid var(--border,#dbe3ef);border-radius:14px;background:linear-gradient(135deg,rgba(37,99,235,.08),rgba(14,165,233,.035))}.v15-lab-cta>div{display:grid;gap:3px}.v15-lab-cta b{font-size:1.02rem}.v15-lab-cta small{color:var(--muted,#64748b);line-height:1.45}.v15-openlabs{white-space:nowrap;min-height:44px}.v15-catalog{display:grid;gap:18px}.v15-catalog-head{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px;border:1px solid var(--border,#dbe3ef);border-radius:16px;background:var(--card,#fff)}.v15-catalog-head h2{margin:7px 0}.v15-catalog-head .btn{margin-bottom:16px}.v15-ring{width:92px;height:92px;flex:0 0 92px;border:8px solid rgba(37,99,235,.16);border-top-color:var(--accent,#2583e8);border-radius:50%;display:grid;place-content:center;text-align:center}.v15-ring b{font-size:1.25rem}.v15-ring small{font-size:.58rem;letter-spacing:.08em}.v15-statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.v15-statgrid>div{padding:14px 16px;border:1px solid var(--border,#dbe3ef);border-radius:11px;background:var(--card,#fff)}.v15-statgrid small{display:block;font-size:.62rem;letter-spacing:.08em;color:var(--muted,#64748b)}.v15-statgrid b{display:block;font-size:1.25rem;margin-top:5px}.v15-skillmap{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:13px 15px;border:1px solid var(--border,#dbe3ef);border-radius:11px}.v15-skillmap>span{font-size:.65rem;font-weight:800;letter-spacing:.08em;margin-right:4px}.v15-skillmap i,.v15-case-tags i{font-style:normal;font-size:.68rem;padding:5px 8px;border-radius:999px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.15)}.v15-tools{display:grid;grid-template-columns:1fr 190px auto;gap:9px}.v15-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:15px}.v15-card{display:flex;flex-direction:column;min-height:390px;padding:19px;border:1px solid var(--border,#dbe3ef);border-radius:14px;background:var(--card,#fff);transition:.18s ease}.v15-card:hover{transform:translateY(-2px);border-color:var(--accent,#2583e8);box-shadow:0 12px 30px rgba(15,23,42,.08)}.v15-cardtop,.v15-cardmeta,.v15-pbar>div{display:flex;justify-content:space-between;align-items:center;gap:10px}.v15-cardtop>span:first-child{font-size:.66rem;font-weight:800;letter-spacing:.08em}.v15-cardbody{padding:16px 0}.v15-cardbody>small{color:var(--accent,#2583e8);font-weight:700}.v15-cardbody h3{margin:5px 0 8px}.v15-cardbody p{color:var(--muted,#64748b);line-height:1.5;min-height:64px}.v15-case-tags{display:flex;gap:5px;flex-wrap:wrap}.v15-cardmeta{margin-top:auto;padding:13px 0;border-top:1px solid var(--border,#dbe3ef);font-size:.72rem;color:var(--muted,#64748b)}.v15-cardmeta b{color:var(--text,#111827)}.v15-pbar{margin-bottom:13px;font-size:.68rem;color:var(--muted,#64748b)}.v15-pbar i{display:block;height:5px;margin-top:6px;border-radius:999px;overflow:hidden;background:rgba(127,127,127,.16)}.v15-pbar em{display:block;height:100%;background:var(--accent,#2583e8)}.v15-card>.btn{width:100%;justify-content:center}@media(max-width:760px){.v15-lab-cta,.v15-catalog-head{align-items:flex-start;flex-direction:column}.v15-openlabs{width:100%}.v15-statgrid{grid-template-columns:repeat(2,1fr)}.v15-tools{grid-template-columns:1fr}.v15-ring{width:78px;height:78px;flex-basis:78px}.v15-grid{grid-template-columns:1fr}}
 `;document.head.appendChild(s)})();
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 17.0 Advanced Dynamic CyberLab
+Description: Dynamic API-driven lab catalog, Kali-style CyberBox, separate walkthrough hints, lab-specific commands, live session metadata and reliable lab navigation.
+============================================================ */
+const V17={module:null,lab:null,session:null,history:[]};
+function v17e(v){return typeof m11esc==='function'?m11esc(v):String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function v17arr(v){return Array.isArray(v)?v:[]}
+function v17obj(v){return v&&typeof v==='object'?v:{}}
+function v17module(){return sessionStorage.getItem('cyberlab_active_module')||V15.module||M11.module||'phishing'}
+function v17sid(){return V17.session?.session_id||V17.session?.id||''}
+function v17prompt(){const s=v17obj(V17.session),m=v17module(),n=String(s.lab_number||sessionStorage.getItem('cyberlab_active_case')||'1').padStart(2,'0');return s.prompt||`kali@cyberlab:~/cases/${m}-${n}$`}
+function v17commands(){const l=v17obj(V17.lab),s=v17obj(V17.session);return v17arr(s.available_commands||s.commands||l.available_commands||l.commands||l.tool_plan||l.tools).map(x=>typeof x==='object'?(x.command||x.name||x.tool||''):x).filter(Boolean)}
+function v17walk(){const l=v17obj(V17.lab);return v17arr(l.walkthrough_hints||l.walkthrough||l.walkthrough_steps||l.hints)}
+function v17tasks(){const l=v17obj(V17.lab);return v17arr(l.tasks||l.objectives||l.steps)}
+function v17meta(){const s=v17obj(V17.session);return {target:s.target_ip||s.target?.ip||s.target||'Assigned after session start',analyst:s.analyst_ip||s.kali_ip||s.client_ip||'10.13.x.10',gateway:s.gateway||s.gateway_ip||'10.13.x.1',network:s.network||s.scope||'CyberLab Private Range',status:s.status||'RUNNING'}}
+function v17renderWalk(){const w=v17walk();if(!w.length)return '<p class="muted">No walkthrough hint is exposed for this lab. Use the objectives and the lab-specific command list.</p>';return `<div class="v17-walk">${w.map((x,i)=>{const o=typeof x==='object'?x:{hint:x};const title=o.title||o.step||`Hint ${i+1}`,hint=o.hint||o.text||o.description||o.guidance||String(x),cmd=o.command||o.try||'';return `<article><span>${String(i+1).padStart(2,'0')}</span><div><b>${v17e(title)}</b><p>${v17e(hint)}</p>${cmd?`<small>Try: <code>${v17e(cmd)}</code></small>`:''}</div></article>`}).join('')}</div>`}
+function v17renderTasks(){const a=v17tasks();return a.length?`<ol class="v17-tasks">${a.map(x=>`<li>${v17e(typeof x==='object'?(x.title||x.task||x.description||x.objective||JSON.stringify(x)):x)}</li>`).join('')}</ol>`:'<p class="muted">Use the case briefing, investigate the assigned target and complete the evidence objectives returned by the backend.</p>'}
+function v17renderCommands(){const a=v17commands();return a.length?a.map(x=>`<button type="button" class="v17-cmd" onclick="v17UseCommand('${String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')"><code>${v17e(x)}</code></button>`).join(''):'<span class="muted">Run <code>help</code> in Kali to load the commands available for this specific practical.</span>'}
+window.v17UseCommand=c=>{const i=document.getElementById('v17Command');if(i){i.value=c;i.focus()}};
+function v17RenderLab(){const l=v17obj(V17.lab),m=v17meta(),title=l.title||l.name||'CyberLab Investigation',desc=l.description||l.briefing||l.objective||'Complete the assigned defensive investigation in the isolated CyberLab.';setTitle?.(`${M11_INFO[v17module()]?.icon||'🛡️'} ${title}`,'Dynamic practical workspace • Kali CyberLab • backend-authoritative session');document.getElementById('content').innerHTML=`<div class="v17-lab"><section class="card v17-head"><div><button class="btn secondary" onclick="v17BackToLabs()">← Back to Labs</button><span class="badge">${v17e(l.difficulty||'PRACTICAL')}</span><h2>${v17e(title)}</h2><p>${v17e(desc)}</p></div><div class="v17-status"><i></i>${v17e(m.status)}</div></section><section class="v17-net"><div><small>TARGET IP</small><b>${v17e(m.target)}</b></div><div><small>KALI IP</small><b>${v17e(m.analyst)}</b></div><div><small>GATEWAY</small><b>${v17e(m.gateway)}</b></div><div><small>NETWORK</small><b>${v17e(m.network)}</b></div></section><div class="v17-grid"><section class="card"><span class="v14-eyebrow">CASE OBJECTIVES</span><h3>Tasks</h3>${v17renderTasks()}</section><section class="card"><span class="v14-eyebrow">GUIDANCE</span><h3>Walkthrough Hints</h3><p class="muted">Hints guide the investigation but do not reveal the final answer or flag.</p>${v17renderWalk()}</section></div><section class="card"><div class="v17-termhead"><div><span class="v14-eyebrow">ISOLATED TRAINING MACHINE</span><h3>Kali CyberLab</h3></div><span class="badge">KALI LINUX</span></div><div class="v17-quick">${v17renderCommands()}</div><pre id="v17Terminal" class="terminal">${v17e(V17.session?.banner||`${v17prompt()} session ready\nType help to inspect this lab's available commands.`)}</pre><form id="v17CommandForm" class="row v17-command"><span>${v17e(v17prompt())}</span><input id="v17Command" class="input" autocomplete="off" placeholder="Enter lab-specific command"><button class="btn" type="submit">Run</button></form></section><section class="card"><h3>Flag Submission</h3><p class="muted">The backend unlocks the session flag only after the required investigation objectives are satisfied.</p><div class="row"><input id="v17Flag" class="input" style="flex:1" placeholder="FLAG{...}"><button class="btn" onclick="v17SubmitFlag()" type="button">Submit Flag</button></div><div id="v17FlagResult"></div></section></div>`;document.getElementById('v17CommandForm').onsubmit=e=>{e.preventDefault();v17RunCommand()}}
+window.v17BackToLabs=()=>v15OpenLabs(v17module());
+window.v17RunCommand=async()=>{const input=document.getElementById('v17Command'),term=document.getElementById('v17Terminal'),command=input?.value.trim();if(!command||!v17sid())return;input.value='';term.textContent+=`\n${v17prompt()} ${command}\n`;try{const d=await m11api('/api/labs/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:v17sid(),command})});const output=d.output||d.message||d.result||JSON.stringify(d,null,2);term.textContent+=`${output}\n`;if(d.target_ip)V17.session.target_ip=d.target_ip;if(d.available_commands)V17.session.available_commands=d.available_commands;term.scrollTop=term.scrollHeight}catch(e){term.textContent+=`[error] ${e.message}\n`;term.scrollTop=term.scrollHeight}};
+window.v17SubmitFlag=async()=>{const flag=document.getElementById('v17Flag')?.value.trim(),box=document.getElementById('v17FlagResult');if(!flag||!v17sid())return;try{const d=await m11api('/api/labs/submit-flag',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:v17sid(),flag})});const ok=d.correct===true||d.success===true;box.innerHTML=`<div class="clue ${ok?'':'bad'}"><b>${v17e(d.message||d.status||(ok?'Lab completed.':'Flag not accepted.'))}</b>${d.xp!=null?`<br>XP: ${v17e(d.xp)}`:''}</div>`;if(ok){const id=V17.lab?.lab_id||V17.lab?.id||sessionStorage.getItem('cyberlab_active_lab');try{const k=v15ProgressKey(v17module(),id);localStorage.setItem(k,JSON.stringify({progress:100,status:'Completed',xp:Number(d.xp||100),last:new Date().toISOString()}))}catch(_){}}}catch(e){box.innerHTML=`<div class="clue bad">${v17e(e.message)}</div>`}};
+window.v15StartLab=async(id,index)=>{const module=V15.module||M11.module||'phishing';sessionStorage.setItem('cyberlab_active_module',module);sessionStorage.setItem('cyberlab_active_lab',id);sessionStorage.setItem('cyberlab_active_case',String(index+1));document.getElementById('content').innerHTML='<div class="card"><h2>Preparing isolated Kali lab...</h2><p class="muted">Loading the case, target network and lab-specific tools.</p></div>';try{const [details,session]=await Promise.all([m11api(`/api/labs/details/${encodeURIComponent(id)}`),m11api('/api/labs/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lab_id:id})})]);V17.module=module;V17.lab=details;V17.session=session;CYBERLAB_V8_STATE.lab=details;CYBERLAB_V8_STATE.session=session;try{const k=v15ProgressKey(module,id),old=JSON.parse(localStorage.getItem(k)||'{}');localStorage.setItem(k,JSON.stringify({...old,progress:Math.max(5,Number(old.progress)||0),status:'In Progress',last:new Date().toISOString()}))}catch(_){};v17RenderLab()}catch(e){document.getElementById('content').innerHTML=`<div class="clue bad"><b>Lab could not start.</b><br>${v17e(e.message)}<br><br><button class="btn secondary" onclick="v15OpenLabs('${v17e(module)}')">← Back to Labs</button></div>`}};
+v15RenderCards=function(){const module=V15.module,labs=v15LabsFor(module),pack=V15_LAB_FEATURES[module]||V15_LAB_FEATURES.phishing;const rows=labs.map((lab,i)=>{const meta=m13LabMeta(lab,i),caseName=pack.cases[i]||lab.title||`Investigation ${i+1}`,title=lab.title||lab.name||caseName,desc=lab.description||lab.objective||`Investigate ${caseName.toLowerCase()} using the assigned isolated target and lab-specific tools.`,progress=v15Progress(module,lab),diff=String(meta.diff||lab.difficulty||'Practical'),hay=`${title} ${desc} ${caseName} ${pack.skills.join(' ')}`.toLowerCase();if(V15.query&&!hay.includes(V15.query))return '';if(V15.difficulty!=='all'&&!diff.toLowerCase().includes(V15.difficulty))return '';const status=progress.progress>=100?'Completed':progress.progress>0?'Resume':'Not Started';return `<article class="v15-card"><div class="v15-cardtop"><span>CASE ${String(i+1).padStart(2,'0')}</span><span class="v14-diff ${diff.toLowerCase().replace(/\s+/g,'-')}">${v17e(diff)}</span></div><div class="v15-cardbody"><small>${v17e(caseName)}</small><h3>${v17e(title)}</h3><p>${v17e(desc)}</p></div><div class="v15-cardmeta"><span><b>${meta.mins}</b> min</span><span><b>${meta.tasks}</b> tasks</span><span><b>${meta.xp}</b> XP</span></div><div class="v15-pbar"><div><span>${status}</span><b>${progress.progress}%</b></div><i><em style="width:${Math.min(100,progress.progress)}%"></em></i></div><button class="btn" onclick="v15StartLab('${v17e(lab.lab_id||lab.id||'')}',${i})">${progress.progress>0&&progress.progress<100?'Resume Lab':'Open Lab'} →</button></article>`}).join('');document.getElementById('v15Cards').innerHTML=`<div class="v15-grid">${rows||'<div class="card"><h3>No matching labs</h3><p>Change the search or difficulty filter.</p></div>'}</div>`};
+(function(){if(document.getElementById('v17Css'))return;const e=document.createElement('style');e.id='v17Css';e.textContent=`.v17-lab{display:grid;gap:16px}.v17-head{display:flex;justify-content:space-between;gap:20px}.v17-head h2{margin:12px 0 6px}.v17-status{display:flex;align-items:center;gap:7px;font-weight:800}.v17-status i{width:9px;height:9px;border-radius:50%;background:#22c55e}.v17-net{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.v17-net>div{padding:14px;border:1px solid var(--border);border-radius:11px;background:var(--card)}.v17-net small{display:block;color:var(--muted);font-size:.65rem;font-weight:800;letter-spacing:.07em}.v17-net b{display:block;margin-top:5px}.v17-grid{display:grid;grid-template-columns:.85fr 1.15fr;gap:16px}.v17-tasks{display:grid;gap:9px;padding-left:21px}.v17-walk{display:grid;gap:9px}.v17-walk article{display:grid;grid-template-columns:32px 1fr;gap:10px;padding:11px;border:1px solid var(--border);border-radius:9px}.v17-walk article>span{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;background:rgba(37,99,235,.1);color:var(--accent);font-size:.68rem;font-weight:800}.v17-walk p{margin:4px 0;color:var(--muted)}.v17-termhead{display:flex;justify-content:space-between;align-items:center}.v17-quick{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.v17-cmd{border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);padding:6px 9px;cursor:pointer}.v17-command{margin-top:10px;align-items:center}.v17-command>span{font-family:monospace;font-weight:700}.v17-command input{flex:1}.v15-case-tags{display:none!important}@media(max-width:900px){.v17-net{grid-template-columns:repeat(2,1fr)}.v17-grid{grid-template-columns:1fr}}`;document.head.appendChild(e)})();
+
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 18.0
+Description: CyberLab practical workspace rendering patch.
+Fixes object rendering for network/walkthrough data and synchronizes live
+backend task/progress state after CyberBox commands.
+============================================================ */
+function v18text(v,fallback='—'){
+ if(v==null||v==='')return fallback;
+ if(typeof v==='string'||typeof v==='number'||typeof v==='boolean')return String(v);
+ if(Array.isArray(v))return v.map(x=>v18text(x,'')).filter(Boolean).join(' · ')||fallback;
+ if(typeof v==='object')return v.scope||v.name||v.label||v.title||v.description||v.text||v.instruction||v.guidance||v.value||fallback;
+ return fallback;
+}
+function v17meta(){const s=v17obj(V17.session),n=v17obj(s.network);return {target:v18text(s.target_ip||s.target?.ip||s.target,'Assigned after session start'),analyst:v18text(s.analyst_ip||s.kali_ip||s.client_ip||n.analyst_ip,'10.13.x.10'),gateway:v18text(s.gateway||s.gateway_ip||n.gateway,'10.13.x.1'),network:v18text(s.network_summary||n.scope||s.scope||s.network,'CyberLab Private Range'),status:v18text(s.status,'RUNNING')}}
+function v17renderWalk(){const w=v17walk();if(!w.length)return '<p class="muted">No walkthrough hint is exposed for this lab. Use the objectives and the lab-specific command list.</p>';return `<div class="v17-walk">${w.map((x,i)=>{const o=typeof x==='object'?x:{hint:x};const title=o.title||o.step||`Hint ${i+1}`,hint=o.instruction||o.hint||o.text||o.description||o.guidance||'Follow the current investigation objective.',cmd=o.command||o.try||'';return `<article><span>${String(i+1).padStart(2,'0')}</span><div><b>${v17e(title)}</b><p>${v17e(hint)}</p>${cmd?`<small>Try: <code>${v17e(cmd)}</code></small>`:''}</div></article>`}).join('')}</div>`}
+window.v17RunCommand=async()=>{const input=document.getElementById('v17Command'),term=document.getElementById('v17Terminal'),command=input?.value.trim();if(!command||!v17sid())return;input.value='';term.textContent+=`\n${v17prompt()} ${command}\n`;try{const d=await m11api('/api/labs/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:v17sid(),command})});const output=d.output||d.message||d.result||JSON.stringify(d,null,2);term.textContent+=`${output}\n`;V17.session={...V17.session,...d,network:V17.session?.network};if(d.target_ip)V17.session.target_ip=d.target_ip;if(d.available_commands)V17.session.available_commands=d.available_commands;if(d.commands)V17.session.commands=d.commands;term.scrollTop=term.scrollHeight}catch(e){term.textContent+=`[error] ${e.message}\n`;term.scrollTop=term.scrollHeight}};
+
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 19.0
+Description: Advanced frontend integration for XAI, evidence correlation,
+Case Engine, investigation coverage and report-ready case metadata.
+============================================================ */
+function v19Array(value){return Array.isArray(value)?value:[]}
+function v19Object(value){return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
+function v19EvidenceRows(items,emptyText){const rows=v19Array(items);if(!rows.length)return `<tr><td colspan="4" class="muted">${esc(emptyText)}</td></tr>`;return rows.slice(0,12).map(item=>{const x=v19Object(item);return `<tr><td>${esc(x.source||x.category||'Evidence')}</td><td>${esc(x.finding||x.indicator||x.title||x.description||'—')}</td><td>${esc(x.severity||x.direction||'—')}</td><td>${esc(x.confidence??x.reliability??'—')}</td></tr>`}).join('')}
+function v19XaiRows(xai){const x=v19Object(xai),rows=v19Array(x.top_features||x.top_contributors||x.feature_contributions||x.contributions);if(!rows.length)return '<tr><td colspan="3" class="muted">No model-attribution details were returned.</td></tr>';return rows.slice(0,10).map(item=>{const f=v19Object(item);return `<tr><td>${esc(f.label||f.feature||f.name||'Feature')}</td><td>${esc(f.value??f.feature_value??'—')}</td><td>${esc(f.contribution??f.importance??f.shap_value??f.score??'—')}</td></tr>`}).join('')}
+function v19CaseCard(c){c=v19Object(c);if(!Object.keys(c).length)return '';return `<div class="card" style="margin-top:16px"><h3>📁 Investigation Case</h3><div class="kv"><div>Case ID</div><div><code>${esc(c.case_id||c.id||'Unavailable')}</code></div><div>Status</div><div>${esc(c.status||'Unavailable')}</div><div>Severity</div><div>${esc(c.severity||'Unavailable')}</div><div>Evidence Fingerprint</div><div><code>${esc(c.evidence_fingerprint||c.fingerprint||'Unavailable')}</code></div></div></div>`}
+function v19CorrelationCard(c){c=v19Object(c);if(!Object.keys(c).length)return '';const supporting=c.supporting_evidence||c.supporting||[],conflicting=c.conflicting_evidence||c.conflicting||[],gaps=c.evidence_gaps||c.gaps||[];return `<div class="card" style="margin-top:16px"><h3>🧩 Multi-Source Evidence Correlation</h3><div class="kv"><div>Confidence</div><div>${esc(c.confidence??c.correlation_confidence??'Unavailable')}</div><div>Coverage</div><div>${esc(c.coverage?.score??c.coverage??'Unavailable')}</div><div>Correlation State</div><div>${esc(c.correlation_state||c.state||'Unavailable')}</div><div>Evidence Fingerprint</div><div><code>${esc(c.evidence_fingerprint||'Unavailable')}</code></div></div><h4>Supporting Evidence</h4><table class="table"><tr><th>Source</th><th>Finding</th><th>Severity</th><th>Confidence</th></tr>${v19EvidenceRows(supporting,'No supporting evidence returned.')}</table><h4>Conflicting / Reducing Context</h4><table class="table"><tr><th>Source</th><th>Finding</th><th>Severity</th><th>Confidence</th></tr>${v19EvidenceRows(conflicting,'No conflicting evidence returned.')}</table><h4>Evidence Gaps</h4>${v19Array(gaps).length?`<ul>${v19Array(gaps).map(g=>`<li>${esc(typeof g==='object'?(g.finding||g.source||g.description||JSON.stringify(g)):g)}</li>`).join('')}</ul>`:'<p class="muted">No evidence gaps reported.</p>'}</div>`}
+function v19XaiCard(x){x=v19Object(x);if(!Object.keys(x).length)return '';return `<div class="card" style="margin-top:16px"><h3>🧠 Explainable AI (XAI)</h3><p class="muted">${esc(x.explanation||x.narrative||x.method||'Model-attribution evidence returned by the backend.')}</p><table class="table"><tr><th>Feature</th><th>Observed Value</th><th>Contribution</th></tr>${v19XaiRows(x)}</table></div>`}
+function v19AppendAdvancedAnalysis(data){const box=document.getElementById('analysis');if(!box)return;const correlation=data.evidence_correlation||data.correlation||data.correlation_summary||{},caseData=data.case||data.investigation_case||data.case_summary||{},xai=data.xai||data.explainability||data.model_explanation||data.machine_learning?.xai||{};const html=v19CaseCard(caseData)+v19CorrelationCard(correlation)+v19XaiCard(xai);if(html)box.insertAdjacentHTML('beforeend',html)}
+const v19AnalyzeUrlBase=analyzeUrl;
+analyzeUrl=async function(event){const box=document.getElementById('analysis');if(!event||!box)return v19AnalyzeUrlBase(event);event.preventDefault();const url=document.getElementById('urlInput')?.value?.trim();if(!url)return;box.innerHTML='<div class="card"><h3>🔄 Investigation Running...</h3><p>Correlating URL, OSINT, RDAP, SSL/TLS, threat intelligence, ML, XAI and case evidence...</p></div>';try{const response=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis failed');const realFetch=window.fetch;window.fetch=async()=>({ok:true,json:async()=>data});try{await v19AnalyzeUrlBase({preventDefault(){}})}finally{window.fetch=realFetch}v19AppendAdvancedAnalysis(data)}catch(error){box.innerHTML=`<div class="clue bad"><b>Analysis failed.</b><br>${esc(error.message)}</div>`}};
+
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 20.0
+Description: Learning-Path-matched practical lab catalog and professional
+single-question Final Cyber Challenge with stacked answer cards.
+============================================================ */
+function v20LabProgress(module,lab){return v15Progress(module,lab)}
+v15RenderCards=function(){
+ const module=V15.module,labs=v15LabsFor(module),pack=V15_LAB_FEATURES[module]||V15_LAB_FEATURES.phishing;
+ const rows=labs.map((lab,i)=>{
+  const meta=m13LabMeta(lab,i),caseName=pack.cases[i]||lab.title||`Investigation ${i+1}`;
+  const title=lab.title||lab.name||caseName;
+  const desc=lab.description||lab.objective||`Investigate ${caseName.toLowerCase()} using the assigned isolated target and lab-specific tools.`;
+  const progress=v20LabProgress(module,lab),diff=String(meta.diff||lab.difficulty||'Practical');
+  const hay=`${title} ${desc} ${caseName} ${pack.skills.join(' ')}`.toLowerCase();
+  if(V15.query&&!hay.includes(V15.query))return '';
+  if(V15.difficulty!=='all'&&!diff.toLowerCase().includes(V15.difficulty))return '';
+  const status=progress.progress>=100?'Complete':progress.progress>0?'In progress':'Not started';
+  const action=progress.progress>0&&progress.progress<100?'Resume Lab →':progress.progress>=100?'Re-enter Lab →':'Start Lab →';
+  return `<article class="arena-room-card v20-lab-card">
+   <div class="row v20-lab-top"><span class="badge">CASE ${String(i+1).padStart(2,'0')}</span><span class="arena-chip">${v17e(diff)}</span></div>
+   <div class="v20-case-label">${v17e(caseName)}</div>
+   <h3>${v17e(title)}</h3>
+   <p class="muted">${v17e(desc)}</p>
+   <div class="v20-lab-stats"><span>${meta.mins} min</span><span>${meta.tasks} tasks</span><span>${meta.xp} XP</span></div>
+   <div class="arena-progress-track"><div class="arena-progress-fill" style="width:${Math.min(100,progress.progress)}%"></div></div>
+   <div class="room-footer"><span>${status} · ${progress.progress}%</span><button class="btn" onclick="v15StartLab('${v17e(lab.lab_id||lab.id||'')}',${i})">${action}</button></div>
+  </article>`;
+ }).join('');
+ document.getElementById('v15Cards').innerHTML=`<div class="arena-path v20-lab-grid">${rows||'<div class="card"><h3>No matching labs</h3><p>Change the search or difficulty filter.</p></div>'}</div>`;
+};
+
+const V20_QUIZ={index:0,answers:{}};
+function v20QuizProgress(){return Math.round((V20_QUIZ.index/quiz.length)*100)}
+function v20RenderQuestion(){
+ const host=document.getElementById('v20QuizStage');if(!host)return;
+ const i=V20_QUIZ.index,q=quiz[i],selected=V20_QUIZ.answers[i];
+ host.innerHTML=`<section class="v20-question-card">
+  <div class="v20-question-head"><span>QUESTION ${i+1} OF ${quiz.length}</span><b>${Math.round(((i+1)/quiz.length)*100)}%</b></div>
+  <div class="v20-question-progress"><i style="width:${((i+1)/quiz.length)*100}%"></i></div>
+  <h2>${v17e(q[0])}</h2>
+  <div class="v20-options">${q[1].map((a,j)=>`<button type="button" class="v20-option ${selected===j?'selected':''}" onclick="v20SelectAnswer(${j})"><span class="v20-letter">${String.fromCharCode(65+j)}</span><span>${v17e(a)}</span><i>✓</i></button>`).join('')}</div>
+  <div class="v20-quiz-actions"><button type="button" class="btn secondary" onclick="v20Previous()" ${i===0?'disabled':''}>← Previous</button><button type="button" class="btn" onclick="${i===quiz.length-1?'v20FinishQuiz()':'v20Next()'}" ${selected===undefined?'disabled':''}>${i===quiz.length-1?'Submit Final Exam':'Next Question →'}</button></div>
+ </section>`;
+}
+window.v20SelectAnswer=j=>{V20_QUIZ.answers[V20_QUIZ.index]=j;v20RenderQuestion()};
+window.v20Next=()=>{if(V20_QUIZ.answers[V20_QUIZ.index]===undefined)return;if(V20_QUIZ.index<quiz.length-1)V20_QUIZ.index++;v20RenderQuestion()};
+window.v20Previous=()=>{if(V20_QUIZ.index>0)V20_QUIZ.index--;v20RenderQuestion()};
+window.v20FinishQuiz=()=>{
+ if(Object.keys(V20_QUIZ.answers).length<quiz.length)return;
+ let score=0;quiz.forEach((q,i)=>{if(Number(V20_QUIZ.answers[i])===Number(q[2]))score++});
+ const pct=Math.round(score/quiz.length*100);S.quizScore=`${pct}%`;localStorage.setItem('quizScore',S.quizScore);
+ const result=document.getElementById('v20QuizResult');
+ if(result)result.innerHTML=`<div class="v20-result"><span>FINAL SCORE</span><strong>${score}/${quiz.length}</strong><b>${pct}%</b><p>${pct>=70?'Assessment completed successfully.':'Review the learning rooms and try the assessment again.'}</p><button class="btn" onclick="renderQuiz()">Retake Final Exam</button></div>`;
+ const stage=document.getElementById('v20QuizStage');if(stage)stage.classList.add('hidden');
+};
+renderQuiz=function(){
+ setTitle('Final Cyber Challenge','Complete the professional 10-question defensive security assessment.');
+ V20_QUIZ.index=0;V20_QUIZ.answers={};
+ document.getElementById('content').innerHTML=`<div class="v20-exam">
+  <header class="v20-exam-hero"><div><span class="v7-eyebrow">FINAL ASSESSMENT</span><h2>Final Cyber Challenge</h2><p>One question at a time. Select the strongest defensive answer and continue.</p></div><div class="v20-exam-meta"><span>10 Questions</span><span>Mixed Skills</span><span>300 XP</span></div></header>
+  <main id="v20QuizStage"></main><div id="v20QuizResult"></div>
+ </div>`;v20RenderQuestion();
+};
+if(typeof renderers!=='undefined')renderers.quiz=renderQuiz;
+
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 21.0
+Description: Adds frontend support for relationship_engine output,
+case graph fingerprints, relationship summaries, and graph verification.
+============================================================ */
+function v21Obj(v){return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}
+function v21Arr(v){return Array.isArray(v)?v:[]}
+function v21Graph(data){return v21Obj(data.relationship_graph||data.relationships||data.graph)}
+function v21GraphNodeLabel(node){const n=v21Obj(node);return n.label||n.name||n.value||n.id||n.node_id||'Node'}
+function v21GraphNodeType(node){const n=v21Obj(node);return n.type||n.node_type||n.category||'evidence'}
+function v21GraphEdgeLabel(edge){const e=v21Obj(edge);return e.relation||e.type||e.label||'related_to'}
+function v21GraphId(node){const n=v21Obj(node);return String(n.id||n.node_id||n.key||v21GraphNodeLabel(n))}
+function v21RelationshipCard(data){
+ const graph=v21Graph(data),nodes=v21Arr(graph.nodes),edges=v21Arr(graph.edges);
+ const caseData=v21Obj(data.case||data.case_summary||data.investigation_case);
+ const summary=v21Obj(graph.summary||data.correlation_summary?.relationship_summary);
+ const available=nodes.length>0||edges.length>0||graph.available===true;
+ if(!available)return `<div class="card" style="margin-top:16px"><h3>🕸 OSINT Relationship Graph</h3><p class="muted">Relationship evidence is unavailable for this investigation.</p></div>`;
+ const degree={};edges.forEach(e=>{const x=v21Obj(e),a=String(x.source||x.from||''),b=String(x.target||x.to||'');if(a)degree[a]=(degree[a]||0)+1;if(b)degree[b]=(degree[b]||0)+1});
+ const top=[...nodes].sort((a,b)=>(degree[v21GraphId(b)]||0)-(degree[v21GraphId(a)]||0)).slice(0,12);
+ const nodeHtml=top.map(n=>`<div class="v21-node"><span>${esc(v21GraphNodeType(n))}</span><b>${esc(v21GraphNodeLabel(n))}</b><small>${degree[v21GraphId(n)]||0} connections</small></div>`).join('');
+ const edgeHtml=edges.slice(0,18).map(e=>{const x=v21Obj(e);return `<tr><td>${esc(x.source||x.from||'—')}</td><td><span class="badge">${esc(v21GraphEdgeLabel(x))}</span></td><td>${esc(x.target||x.to||'—')}</td></tr>`}).join('');
+ return `<section class="card v21-relationship" style="margin-top:16px">
+  <div class="v21-rel-head"><div><span class="v7-eyebrow">PASSIVE OSINT CORRELATION</span><h3>🕸 OSINT Relationship Graph</h3><p class="muted">Evidence-backed relationships returned by the backend. Missing evidence is not treated as benign.</p></div><div class="v21-rel-stats"><div><b>${nodes.length}</b><span>Nodes</span></div><div><b>${edges.length}</b><span>Edges</span></div></div></div>
+  <div class="kv"><div>Graph Fingerprint</div><div><code>${esc(graph.graph_fingerprint||caseData.graph_fingerprint||'Unavailable')}</code></div><div>Graph Status</div><div>${esc(graph.status||'Available')}</div><div>Schema</div><div>${esc(graph.schema_version||graph.graph_schema_version||'1.0')}</div></div>
+  <h4>Most Connected Evidence</h4><div class="v21-node-grid">${nodeHtml||'<p class="muted">No graph nodes returned.</p>'}</div>
+  <h4>Observed Relationships</h4><div class="v21-table-wrap"><table class="table"><tr><th>Source</th><th>Relationship</th><th>Target</th></tr>${edgeHtml||'<tr><td colspan="3" class="muted">No graph edges returned.</td></tr>'}</table></div>
+ </section>`;
+}
+async function v21VerifyGraph(caseId,button){
+ if(!caseId)return toast('Case ID unavailable');
+ const old=button?.textContent;if(button){button.disabled=true;button.textContent='Verifying...'}
+ try{
+  const r=await fetch(`/api/cases/${encodeURIComponent(caseId)}/relationships/verify`);
+  const d=await r.json();if(!r.ok)throw new Error(d.detail||'Verification failed');
+  toast(d.valid===true?'Relationship graph verified':'Graph verification reported an issue');
+ }catch(e){toast(e.message||'Graph verification failed')}
+ finally{if(button){button.disabled=false;button.textContent=old}}
+}
+function v21CaseActions(data){
+ const c=v21Obj(data.case||data.case_summary||data.investigation_case),id=c.case_id||c.id;
+ if(!id)return '';
+ return `<div class="card v21-case-actions" style="margin-top:16px"><h3>🔐 Case Integrity</h3><div class="row"><button type="button" class="btn secondary" onclick="v21VerifyGraph('${String(id).replace(/'/g,"\\'")}',this)">Verify Relationship Graph</button><span class="muted">Case: <code>${esc(id)}</code></span></div></div>`;
+}
+function v21AppendRelationship(data){
+ const box=document.getElementById('analysis');if(!box)return;
+ box.querySelectorAll('.v21-relationship,.v21-case-actions').forEach(x=>x.remove());
+ box.insertAdjacentHTML('beforeend',v21RelationshipCard(data)+v21CaseActions(data));
+}
+window.v21VerifyGraph=v21VerifyGraph;
+const v21AnalyzeUrlBase=analyzeUrl;
+analyzeUrl=async function(event){
+ const box=document.getElementById('analysis');
+ if(!event||!box)return v21AnalyzeUrlBase(event);
+ event.preventDefault();
+ const url=document.getElementById('urlInput')?.value?.trim();if(!url)return;
+ box.innerHTML='<div class="card"><h3>🔄 Investigation Running...</h3><p>Analyzing URL, OSINT, RDAP, SSL/TLS, threat intelligence, ML, XAI, evidence correlation and relationship graph...</p></div>';
+ try{
+  const response=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis failed');
+  const realFetch=window.fetch;window.fetch=async()=>({ok:true,json:async()=>data});
+  try{await v21AnalyzeUrlBase({preventDefault(){}})}finally{window.fetch=realFetch}
+  v21AppendRelationship(data);
+ }catch(error){box.innerHTML=`<div class="clue bad"><b>Analysis failed.</b><br>${esc(error.message)}</div>`}
+};
+(function(){
+ if(document.getElementById('v21RelationshipCss'))return;
+ const e=document.createElement('style');e.id='v21RelationshipCss';
+ e.textContent=`.v21-rel-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start}.v21-rel-head h3{margin:6px 0}.v21-rel-stats{display:flex;gap:10px}.v21-rel-stats>div{min-width:84px;padding:12px;border:1px solid var(--border);border-radius:12px;text-align:center}.v21-rel-stats b{display:block;font-size:24px}.v21-rel-stats span,.v21-node small{color:var(--muted,#64748b);font-size:12px}.v21-node-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0 18px}.v21-node{border:1px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:5px}.v21-node>span{text-transform:uppercase;font-size:10px;letter-spacing:.08em;color:var(--muted,#64748b)}.v21-node b{overflow-wrap:anywhere}.v21-table-wrap{overflow:auto}.v21-case-actions .row{align-items:center}@media(max-width:720px){.v21-rel-head{display:block}.v21-rel-stats{margin-top:12px}.v21-rel-stats>div{flex:1}}`;
+ document.head.appendChild(e);
+})();
+
+/* ============================================================
+File Name: script.js
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 22.0
+Description: Professional page-shell refinement and removal of the redundant workspace status strip.
+============================================================ */
+function v22RemoveWorkspaceStrip(){
+ document.querySelectorAll('section').forEach(section=>{
+  const text=(section.textContent||'').replace(/\s+/g,' ').trim();
+  if(text.includes('Learning Workspace')&&text.includes('Local Safe Cyber Range')&&text.includes('Guided Defensive Training'))section.remove();
+ });
+}
+function v22PolishPage(){
+ v22RemoveWorkspaceStrip();
+ document.body.classList.add('cyberlab-v22');
+ const content=document.getElementById('content');
+ if(content)content.classList.add('v22-content');
+}
+const v22ShowBase=show;
+show=function(view){const r=v22ShowBase(view);requestAnimationFrame(v22PolishPage);return r};
+document.addEventListener('DOMContentLoaded',()=>{v22PolishPage();setTimeout(v22PolishPage,50)});

@@ -1163,3 +1163,22 @@ def analyze_host(host, url=None):
             "exploit_performed": False
         }
     }
+
+# ============================================================
+# ADVANCED CORRELATION INTERFACE - v3.0
+# ============================================================
+ENGINE_VERSION="3.0.0"
+def correlation_view(result):
+    """Return a stable, evidence-correlation-ready view without inventing data."""
+    result=result or {}
+    evidence=[]
+    for index,item in enumerate(result.get("evidence") or [],1):
+        if not isinstance(item,dict):continue
+        row=dict(item)
+        row.setdefault("evidence_id",f"OSINT-{index:03d}")
+        row.setdefault("available",True)
+        evidence.append(row)
+    coverage=result.get("coverage") or {}
+    return {"engine":"osint_analyzer","engine_version":ENGINE_VERSION,"host":result.get("host"),"status":result.get("status"),"available":bool(result.get("lookup_performed")),"resolved_ips":result.get("resolved_ips") or [],"network_summary":result.get("network_summary") or {},"email_security":{"spf":result.get("spf") or {},"dmarc":result.get("dmarc") or {}},"evidence":evidence,"coverage":coverage,"retrieved_at":result.get("retrieved_at"),"safety":result.get("safety") or {}}
+def capabilities():
+    return {"engine_version":ENGINE_VERSION,"passive_only":True,"dns":True,"reverse_dns":True,"ip_rdap":True,"spf":True,"dmarc":True,"correlation_ready":True}

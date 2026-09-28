@@ -1573,3 +1573,207 @@ def generate(
             "The final risk score is produced by the separate risk-correlation engine."
         ]
     }
+
+# ============================================================
+# ADVANCED SOC / XAI EXTENSION v5
+# ============================================================
+_generate_v3 = generate
+
+def _v4_source_reliability(osint, domain_info, ssl_info, threat_intel, ml):
+    sources = []
+    def add(name, available, reliability, basis):
+        sources.append({"source":name,"available":bool(available),"reliability":reliability if available else "unavailable","basis":basis})
+    add("URL Analysis", True, "high", "Direct deterministic URL features")
+    add("DNS/IP OSINT", bool(osint.get("lookup_performed") or osint.get("dns_lookup_performed") or osint.get("resolved_ips")), "high", "Observed DNS/network lookup data")
+    add("RDAP/Domain", bool(domain_info.get("lookup_performed") or domain_info.get("registrar") or domain_info.get("domain_age_days") is not None), "high", "Registration metadata returned by domain intelligence")
+    add("SSL/TLS", bool(ssl_info.get("checked") or ssl_info.get("lookup_performed")), "high", "Observed TLS handshake/certificate metadata")
+    add("Threat Intelligence", bool(threat_intel.get("lookup_performed") is True and threat_intel.get("status") == "Available"), "high", "Existing provider reputation report only")
+    prob = _normalize_probability((ml or {}).get("phishing_probability"))
+    add("Machine Learning", prob is not None, "supporting", "Model probability is supporting evidence, not proof")
+    return sources
+
+def _v4_evidence_consistency(evidence, ml_probability, risk_level):
+    weights={"critical":4,"high":3,"medium":2,"low":1,"info":0}
+    signal=sum(weights.get(str(x.get("severity","info")).lower(),0) for x in evidence)
+    ml_high=ml_probability is not None and ml_probability>=70
+    ml_low=ml_probability is not None and ml_probability<=30
+    risk_high=str(risk_level).lower() in {"high","critical"}
+    conflicts=[]
+    if ml_high and signal==0: conflicts.append("ML probability is high but corroborating non-ML threat indicators are weak or absent.")
+    if ml_low and signal>=6: conflicts.append("ML probability is low but multiple non-ML indicators raise concern.")
+    if risk_high and signal==0: conflicts.append("Overall risk is high while collected indicator severity is limited; review risk contributions and evidence coverage.")
+    if conflicts: status="conflicting"
+    elif signal>=6 and (ml_probability is None or ml_probability>=50): status="strong_agreement"
+    elif signal>0: status="partial_agreement"
+    else: status="limited_signal"
+    return {"status":status,"weighted_indicator_signal":signal,"conflicts":conflicts}
+
+def _v4_techniques(evidence):
+    findings={str(x.get("finding","")) for x in evidence}
+    out=[]
+    def add(name,reason):
+        if not any(x["technique"]==name for x in out): out.append({"technique":name,"reason":reason})
+    if "Possible brand/domain mismatch detected" in findings or "Punycode hostname detected" in findings: add("Domain impersonation / lookalike infrastructure","URL characteristics may imitate a trusted identity.")
+    if "URL shortener detected" in findings: add("Link obfuscation","A shortened URL can conceal the final destination from the user.")
+    if "Recently registered domain" in findings or "Very recently registered domain" in findings: add("Newly registered infrastructure","Recent registration can be supporting context in phishing investigations.")
+    if "@ symbol detected in URL" in findings or "High URL character entropy" in findings: add("URL obfuscation","URL structure contains characteristics that can reduce human readability.")
+    if "Malicious detections" in findings: add("Known malicious reputation","Threat-intelligence providers reported malicious detections.")
+    if "Certificate hostname mismatch" in findings or "Certificate validation failed" in findings: add("TLS identity anomaly","TLS identity or validation evidence does not cleanly match the destination.")
+    return out
+
+def _v4_priority_actions(risk_level, evidence, unavailable):
+    level=str(risk_level).lower()
+    actions=[]
+    def add(priority,action,reason):
+        if not any(x["action"]==action for x in actions): actions.append({"priority":priority,"action":action,"reason":reason})
+    if level in {"high","critical"}: add("P1","Prevent user interaction","Do not submit credentials, OTPs, payments, or download content until independently verified.")
+    elif level=="medium": add("P2","Require independent verification","Validate the destination through an established trusted channel before interaction.")
+    else: add("P3","Maintain normal caution","A low score does not prove a destination is safe.")
+    severe=[x for x in evidence if x.get("severity") in {"critical","high"}]
+    if severe: add("P1","Escalate collected indicators","High-severity evidence should be reviewed by the defensive security workflow.")
+    if unavailable: add("P2","Close evidence gaps","Unavailable sources must be treated as missing evidence, not as clean results.")
+    add("P3","Preserve investigation evidence","Retain URL, DNS/RDAP/TLS, model and reputation findings for audit and analyst review.")
+    return actions
+
+def _v4_confidence(coverage, consistency, source_reliability):
+    available=sum(1 for x in source_reliability if x["available"])
+    total=max(1,len(source_reliability))
+    source_pct=round(available/total*100)
+    cov=_safe_number(coverage,0) or 0
+    penalty=20 if consistency.get("status")=="conflicting" else 0
+    score=max(0,min(100,round(cov*.65+source_pct*.35-penalty)))
+    if score>=80: label="High"
+    elif score>=55: label="Moderate"
+    else: label="Limited"
+    return {"score":score,"label":label,"evidence_coverage":int(cov),"available_source_ratio":f"{available}/{total}","note":"Confidence describes evidence completeness/consistency, not probability that the URL is phishing."}
+
+def generate(indicators, risk, ml, osint, url_features=None, threat_intel=None, ssl_info=None, domain_info=None):
+    base=_generate_v3(indicators,risk,ml,osint,url_features,threat_intel,ssl_info,domain_info)
+    threat_intel=threat_intel or {}; ssl_info=ssl_info or {}; domain_info=domain_info or {}; osint=osint or {}; ml=ml or {}
+    evidence=base.get("evidence",[]); probability=base.get("ml_probability"); risk_level=base.get("risk_level","Unknown")
+    reliability=_v4_source_reliability(osint,domain_info,ssl_info,threat_intel,ml)
+    consistency=_v4_evidence_consistency(evidence,probability,risk_level)
+    unavailable=base.get("unavailable_sources") or [x["source"] for x in reliability if not x["available"]]
+    confidence=_v4_confidence(base.get("evidence_coverage",0),consistency,reliability)
+    techniques=_v4_techniques(evidence)
+    actions=_v4_priority_actions(risk_level,evidence,unavailable)
+    base.update({
+        "engine":"Evidence-grounded SOC/XAI phishing investigation engine v5",
+        "analysis_profile":"AI + OSINT + ML + threat-intelligence evidence correlation",
+        "source_reliability":reliability,
+        "evidence_consistency":consistency,
+        "phishing_techniques":techniques,
+        "analyst_confidence":confidence,
+        "prioritized_soc_actions":actions,
+        "investigation_summary":{
+            "risk_level":risk_level,
+            "risk_score":base.get("risk_score"),
+            "ml_phishing_probability":probability,
+            "important_findings":len(base.get("important_findings",[])),
+            "informational_findings":len(base.get("informational_findings",[])),
+            "evidence_sources":base.get("evidence_sources",[]),
+            "unavailable_sources":unavailable,
+            "consistency":consistency.get("status"),
+            "confidence":confidence.get("label")
+        },
+        "false_positive_guardrails":[
+            "No single URL, domain-age, hosting, TLS, or ML feature is treated as proof of phishing.",
+            "Missing external intelligence is represented as unavailable rather than clean.",
+            "Informational infrastructure metadata is separated from malicious indicators.",
+            "Conflicting ML and OSINT evidence is surfaced for analyst review instead of hidden."
+        ]
+    })
+    base["confidence"]={**base.get("confidence",{}),"analyst_score":confidence["score"],"analyst_label":confidence["label"],"consistency":consistency["status"]}
+    return base
+
+
+# ============================================================
+# CORRELATION / XAI COMPATIBILITY EXTENSION v5.1
+# ============================================================
+_generate_v5 = generate
+
+def _v51_list(value):
+    if value is None:
+        return []
+    if isinstance(value,list):
+        return value
+    if isinstance(value,(tuple,set)):
+        return list(value)
+    return [value]
+
+def _v51_correlation_view(correlation):
+    if not isinstance(correlation,dict):
+        return {"available":False,"supporting_evidence":[],"conflicting_evidence":[],"evidence_gaps":[],"source_coverage":None,"confidence":None,"fingerprint":None}
+    return {
+        "available":True,
+        "supporting_evidence":_v51_list(correlation.get("supporting_evidence") or correlation.get("supporting")),
+        "conflicting_evidence":_v51_list(correlation.get("conflicting_evidence") or correlation.get("conflicts")),
+        "evidence_gaps":_v51_list(correlation.get("evidence_gaps") or correlation.get("gaps")),
+        "source_coverage":correlation.get("source_coverage") or correlation.get("coverage"),
+        "confidence":correlation.get("confidence"),
+        "fingerprint":correlation.get("fingerprint") or correlation.get("evidence_fingerprint"),
+        "assessment":correlation.get("final_assessment") or correlation.get("assessment")
+    }
+
+def _v51_xai_view(xai):
+    if not isinstance(xai,dict):
+        return {"available":False,"top_features":[],"method":None,"quality":None}
+    return {
+        "available":True,
+        "top_features":_v51_list(xai.get("top_features") or xai.get("contributions") or xai.get("feature_contributions"))[:10],
+        "method":xai.get("method") or xai.get("explanation_method"),
+        "quality":xai.get("quality") or xai.get("explanation_quality"),
+        "model_fingerprint":xai.get("model_fingerprint") or xai.get("fingerprint")
+    }
+
+def enrich_with_context(result, correlation=None, xai=None, case=None):
+    """Attach optional correlation/XAI/case context without changing generate()."""
+    if not isinstance(result,dict):
+        raise TypeError("result must be a dictionary returned by generate()")
+    out=dict(result)
+    corr=_v51_correlation_view(correlation)
+    xv=_v51_xai_view(xai)
+    out["correlation"]=corr
+    out["xai"]=xv
+    if isinstance(case,dict):
+        out["case_context"]={
+            "case_id":case.get("case_id") or case.get("id"),
+            "status":case.get("status"),
+            "created_at":case.get("created_at"),
+            "updated_at":case.get("updated_at")
+        }
+    gaps=list(out.get("unavailable_sources") or [])
+    for item in corr.get("evidence_gaps") or []:
+        label=item.get("source") if isinstance(item,dict) else str(item)
+        if label and label not in gaps:
+            gaps.append(label)
+    out["evidence_gaps"]=gaps
+    out["engine"]="Evidence-grounded SOC/XAI phishing investigation engine v5.1"
+    out["schema_version"]="5.1"
+    out["integration"]={
+        "correlation_available":corr["available"],
+        "xai_available":xv["available"],
+        "case_context_available":isinstance(case,dict)
+    }
+    return out
+
+def capabilities():
+    return {
+        "engine":"ai_explanation",
+        "version":"5.1",
+        "public_api":["generate","enrich_with_context","capabilities"],
+        "generate_signature":"generate(indicators,risk,ml,osint,url_features=None,threat_intel=None,ssl_info=None,domain_info=None)",
+        "features":[
+            "evidence-grounded explanations",
+            "source reliability",
+            "evidence consistency/conflict detection",
+            "analyst confidence separated from phishing probability",
+            "phishing-technique context",
+            "prioritized defensive SOC actions",
+            "false-positive guardrails",
+            "optional evidence-correlation integration",
+            "optional XAI integration",
+            "optional case context"
+        ],
+        "safety":"Passive/defensive explanation only; unavailable evidence is never fabricated as clean."
+    }
