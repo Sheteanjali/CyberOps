@@ -1777,3 +1777,102 @@ def capabilities():
         ],
         "safety":"Passive/defensive explanation only; unavailable evidence is never fabricated as clean."
     }
+
+# ============================================================
+# CyberLab AI v6: cross-room evidence-grounded SOC reasoning
+# ============================================================
+import hashlib as _hashlib
+import json as _json
+from datetime import datetime as _datetime, timezone as _timezone
+
+_ROOM_TECHNIQUES = {
+    'phishing': [('T1566', 'Phishing')],
+    'credentials': [('T1110', 'Brute Force')],
+    'ransomware': [('T1486', 'Data Encrypted for Impact')],
+    'propagation': [('T1021', 'Remote Services')],
+    'malware': [('T1059', 'Command and Scripting Interpreter')],
+    'data-exposure': [('T1530', 'Data from Cloud Storage Object')],
+}
+
+def analyze_defensive_finding(finding, analyst_context=None):
+    """Evidence-only analyst enrichment. No LLM, live lookup, or ML is implied.
+
+    Accepts the output of an advanced room engine; preserves its scoring.
+    Techniques are hypotheses for investigation, not confirmed detections.
+    """
+    if not isinstance(finding, dict):
+        raise TypeError('finding must be a dictionary')
+    context = analyst_context if isinstance(analyst_context, dict) else {}
+    room = str(finding.get('room') or 'unknown')
+    raw = finding.get('evidence') or finding.get('signals') or []
+    evidence = []
+    for index, item in enumerate(raw[:100]):
+        if isinstance(item, dict):
+            label = str(item.get('name') or item.get('signal') or item.get('finding') or item.get('description') or 'indicator')[:300]
+            weight = item.get('weight')
+            source = str(item.get('source') or 'room_engine')
+        else:
+            label = str(item)[:300]
+            weight = None
+            source = 'room_engine'
+        evidence.append({'id': f'E{index+1:03d}', 'finding': label, 'source': source, 'weight': weight})
+    gaps = list(finding.get('evidence_gaps') or [])
+    if not evidence:
+        gaps.append('No actionable indicators were supplied or detected')
+    ml = finding.get('ml_inference') or {}
+    if ml.get('status') != 'available':
+        gaps.append('Trained room-specific ML prediction unavailable')
+    if not context.get('independent_validation'):
+        gaps.append('No independent corroboration supplied')
+    gaps = list(dict.fromkeys(str(g) for g in gaps))
+    score = finding.get('risk_score')
+    risk = score if isinstance(score, (int, float)) and not isinstance(score, bool) else None
+    coverage = finding.get('evidence_confidence')
+    confidence = coverage if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) else None
+    model_predictions = ml.get('class_probabilities') if ml.get('status') == 'available' else None
+    conflicts = []
+    if risk is not None and risk >= 70 and not evidence:
+        conflicts.append('High risk score without exposed supporting indicators')
+    if model_predictions and len(model_predictions) >= 2:
+        conflicts.append('ML output requires independent corroboration before incident confirmation')
+    actions = list(dict.fromkeys(str(a) for a in (finding.get('defensive_actions') or finding.get('recommendations') or [])))[:12]
+    if not actions:
+        actions = ['Collect additional defensive telemetry and review manually']
+    techniques = [{'id': tid, 'name': name, 'status': 'investigation_hypothesis',
+                   'caution': 'Room context alone does not confirm this ATT&CK technique'}
+                  for tid, name in _ROOM_TECHNIQUES.get(room, [])]
+    if room in {'xss', 'sqli', 'password', 'social', 'brand-guard'}:
+        techniques = []
+    narrative = (f'{room} analysis returned {len(evidence)} recorded indicator(s). '
+                 + (f'The rule-based risk score is {risk}/100. ' if risk is not None else 'Risk was not quantified. ')
+                 + ('A compatible trained model returned a prediction. ' if ml.get('status') == 'available'
+                    else 'No trained model prediction is available. ')
+                 + 'Findings are triage evidence, not proof of compromise.')
+    fingerprint_payload = {'room': room, 'evidence': evidence, 'risk_score': risk, 'ml': ml.get('status')}
+    fingerprint = _hashlib.sha256(_json.dumps(fingerprint_payload, sort_keys=True, default=str).encode()).hexdigest()
+    return {
+        'schema_version': '6.0', 'engine': 'CyberLab evidence-grounded SOC reasoning',
+        'reasoning_mode': 'deterministic_evidence_correlation',
+        'generative_ai_used': False,
+        'room': room, 'assessment': narrative, 'risk_score': risk,
+        'evidence_confidence': confidence,
+        'confidence_note': 'Evidence completeness is not a calibrated probability of maliciousness.',
+        'evidence': evidence, 'evidence_gaps': gaps, 'conflicts': conflicts,
+        'ml': {'status': ml.get('status', 'unavailable'), 'class_probabilities': model_predictions},
+        'attack_technique_hypotheses': techniques,
+        'prioritized_actions': [{'priority': i+1, 'action': a} for i, a in enumerate(actions)],
+        'review_required': True, 'evidence_sha256': fingerprint,
+        'generated_at': _datetime.now(_timezone.utc).isoformat(),
+        'limitations': ['No live telemetry or external reputation lookup is performed by this function',
+                        'Model predictions require independently validated trained artifacts',
+                        'ATT&CK mappings are hypotheses, not confirmed attacker behavior']
+    }
+
+_capabilities_v51 = capabilities
+def capabilities():
+    out = _capabilities_v51()
+    out['version'] = '6.0'
+    out['public_api'] = list(dict.fromkeys(out['public_api'] + ['analyze_defensive_finding']))
+    out['features'] += ['cross-room SOC triage', 'SHA-256 evidence fingerprint',
+                        'ATT&CK hypothesis guardrails', 'explicit ML availability and evidence gaps']
+    return out

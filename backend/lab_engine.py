@@ -483,7 +483,7 @@ def execute_command(session_id: str, command: str) -> Dict[str, Any]:
         else:
             out = ("CYBERBOX\nbriefing  Read mission\ntarget    Attach isolated CyberBox\n"
                    + "\n".join(f"{x:<12} {_command_explanation(x)}" for x in lab_tools(s["module"], s["number"]))
-                   + "\nevidence   Show evidence\nsubmit-evidence **\\\<**tag>\ncase\nreport\nhint\nwalkthrough")
+                   + "\nevidence   Show evidence\nsubmit-evidence **\\<**tag>\ncase\nreport\nhint\nwalkthrough")
     elif cmd == "walkthrough":
         out = "\n\n".join(f"STEP {x['step']} — {x['title']}\n{x['instruction']}" for x in walkthrough_for(s))
     elif cmd == "learn":
@@ -529,7 +529,7 @@ def execute_command(session_id: str, command: str) -> Dict[str, Any]:
                 names.append(s["final"] if s["artifact_unlocked"] else "[final-artifact-locked]")
             out = "\n".join(names)
     elif cmd == "cat":
-        if not args: out = "Usage: cat **\\\<**file>"
+        if not args: out = "Usage: cat **\\<**file>"
         elif s["flag_required"] and args[0] == s["final"] and s["artifact_unlocked"]:
             s["flag_revealed"] = True
             out = f"FINAL CHALLENGE ARTIFACT\nPerformance requirements satisfied.\nFlag: {s['flag']}"
@@ -538,7 +538,7 @@ def execute_command(session_id: str, command: str) -> Dict[str, Any]:
         c = s["files"].get(args[0], "") if args else ""
         out = "\n".join(c.splitlines()[:5]) if c else "File unavailable."
     elif cmd == "grep":
-        if len(args) < 2: out = "Usage: grep **\\\<**term> **\\\<**file>"
+        if len(args) < 2: out = "Usage: grep **\\<**term> **\\<**file>"
         else:
             c = s["files"].get(args[1], "")
             hits = [x for x in c.splitlines() if args[0].lower() in x.lower()]
@@ -550,7 +550,7 @@ def execute_command(session_id: str, command: str) -> Dict[str, Any]:
     elif cmd == "evidence":
         out = (f"Discovered evidence ({len(s['discovered'])}/{_needed_tags(s)}):\n"
                + ("\n".join("[+] " + x for x in sorted(s["discovered"])) or "none")
-               + "\n\nSubmit discovered indicators with: submit-evidence **\\\<**indicator>")
+               + "\n\nSubmit discovered indicators with: submit-evidence **\\<**indicator>")
     elif cmd == "submit-evidence":
         s["answer_attempts"] += 1
         tag = args[0].lower() if args else ""
@@ -646,7 +646,7 @@ def _learning_private_items(module: str):
     safe_label,risk_label=LEARNING_LABELS[module]
     topics=list(LEARNING_BASE[module])
     contexts={
-      "phishing":[("Security notice from accounts\@micros0ft-support.example asks you to verify immediately at https\://microsoft-login-security.example",True,["Lookalike sender","Unrelated login domain","Urgency and account threat"]),("Expected internal newsletter links only to the organization's known portal and asks for no credentials.",False,["Expected sender context","Known portal","No credential request"]),("Invoice email has a Reply-To on an unrelated domain and asks to enable macros in an attachment.",True,["Reply-To mismatch","Unexpected attachment","Macro request"]),("QR code claims MFA expires today and asks you to scan and sign in again.",True,["QR hides destination","Urgency","Credential request"]),("A colleague shares a previously agreed document through the normal company file portal.",False,["Expected workflow","Known service","No unusual pressure"])],
+      "phishing":[("Security notice from accounts@micros0ft-support.example asks you to verify immediately at https://microsoft-login-security.example",True,["Lookalike sender","Unrelated login domain","Urgency and account threat"]),("Expected internal newsletter links only to the organization's known portal and asks for no credentials.",False,["Expected sender context","Known portal","No credential request"]),("Invoice email has a Reply-To on an unrelated domain and asks to enable macros in an attachment.",True,["Reply-To mismatch","Unexpected attachment","Macro request"]),("QR code claims MFA expires today and asks you to scan and sign in again.",True,["QR hides destination","Urgency","Credential request"]),("A colleague shares a previously agreed document through the normal company file portal.",False,["Expected workflow","Known service","No unusual pressure"])],
       "investigator":[("A newly seen URL uses a shortened host and redirects toward a login-themed path. Passive evidence is incomplete.",True,["Obscured destination","Login lure","Needs DNS/RDAP/TLS correlation"]),("A known HTTPS domain resolves consistently and its certificate identity matches the hostname; no reputation report is available.",False,["Consistent DNS","Matching TLS identity","Missing TI is not automatically malicious"]),("RDAP shows a very recent registration while the page claims to be a long-established bank.",True,["Young domain","Brand-age inconsistency","Needs independent corroboration"]),("Threat intelligence is not configured for this case.",False,["Unavailable evidence is not a malicious verdict","Continue with other passive sources"]),("DNS, RDAP and TLS each point to identity inconsistencies around a credential page.",True,["Multiple independent indicators","Identity inconsistency","Credential target"])],
       "xss":[("User-controlled text is inserted into HTML without context-appropriate output encoding.",True,["Untrusted input","Unsafe output context"]),("User text is rendered as textContent and output encoding is applied for the context.",False,["Safe DOM sink","Context-aware handling"]),("A DOM sink assigns location data directly to innerHTML.",True,["DOM-controlled source","Dangerous HTML sink"]),("A restrictive CSP exists but unsafe inline rendering remains in application code.",True,["CSP is defense-in-depth","Unsafe sink still exists"]),("A comment is stored then displayed using encoded text output.",False,["Stored input","Encoded rendering"])],
       "sqli":[("A login query is built by concatenating raw username text into SQL.",True,["String concatenation","Untrusted input"]),("A query uses bound parameters and the driver keeps data separate from SQL syntax.",False,["Parameterized query","Code/data separation"]),("Verbose database errors are returned to users and reveal query structure.",True,["Information disclosure","Query structure exposed"]),("An ORM call uses parameter binding for the searched value.",False,["Bound value","No raw query concatenation"]),("A search endpoint constructs a dynamic WHERE clause from unchecked request text.",True,["Dynamic SQL","Unchecked input"])],
@@ -1104,3 +1104,30 @@ def _public(s:Dict[str,Any])->Dict[str,Any]:
         d["show_flag_submission"]=False
         if isinstance(d.get("flow"),dict):d["flow"]["show_flag"]=False
     return d
+
+# ============================================================
+# CUSTOM ATTACKBOX MODE — simulated training only, no real VM dependency.
+# Preserve all v13 lab commands, flags, XP and session behavior.
+# ============================================================
+ENGINE_VERSION = '15.0.0'
+_custom_public_base = _public
+_custom_catalog_base = catalog
+
+def _public(s):
+    result = _custom_public_base(s)
+    result['vm_mode'] = 'custom_attackbox'
+    result['environment_type'] = 'logical_simulation'
+    result['ip_visibility'] = 'simulated_training_only'
+    return result
+
+def catalog():
+    result = _custom_catalog_base()
+    result['version'] = ENGINE_VERSION
+    result['attackbox'] = {
+        'enabled': True,
+        'mode': 'custom_simulated',
+        'os_isolation': False,
+        'host_shell_execution': False,
+        'external_network_scanning': False,
+    }
+    return result

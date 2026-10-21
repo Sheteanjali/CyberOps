@@ -105,9 +105,13 @@ from .case_engine import (
     add_note,
 
     attach_analysis,
+
     attach_relationship_graph,
+
     get_relationship_graph,
+
     verify_relationship_graph,
+
     relationship_summary,
 
     summary as case_summary,
@@ -2353,18 +2357,31 @@ def analyze(
         # ====================================================
 
         # ====================================================
+
         # RELATIONSHIP GRAPH
+
         # ====================================================
+
         try:
+
             relationship_graph=build_correlation_graph(
+
                 url=normalized_url,url_features=url_data,osint=osint_data,
+
                 domain_info=domain_data,ssl_info=ssl_data,threat_intel=threat_data,
+
                 ml=ml_data,risk=risk_data,xai=xai_data,case=case_data
+
             )
+
             case_data=attach_relationship_graph(case_id,relationship_graph,actor="analysis_pipeline")
+
             relationship_graph_available=True
+
         except Exception as exc:
+
             relationship_graph={"available":False,"status":"Unavailable","error":str(exc),"nodes":[],"edges":[]}
+
             relationship_graph_available=False
 
         # ANALYSIS STATUS
@@ -2712,7 +2729,9 @@ def analyze(
                 "severity": case_data.get("severity"),
 
                 "evidence_fingerprint": case_data.get("evidence_fingerprint"),
+
                 "graph_fingerprint": (case_data.get("relationship_graph") or {}).get("graph_fingerprint"),
+
                 "relationship_graph_available": bool(case_data.get("relationship_graph")),
 
                 "statistics": case_data.get("statistics")
@@ -3100,21 +3119,33 @@ def api_case_note(case_id:str,req:CaseNoteRequest):
     except ValueError as exc:raise HTTPException(status_code=400,detail=str(exc))
 
 @app.get("/api/cases/{case_id}/relationships")
+
 def api_case_relationships(case_id:str):
+
     try:
+
         graph=get_relationship_graph(case_id)
+
         if not graph:raise HTTPException(status_code=404,detail="No relationship graph attached to this case.")
+
         return graph
+
     except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
 
 @app.get("/api/cases/{case_id}/relationships/summary")
+
 def api_case_relationship_summary(case_id:str):
+
     try:return relationship_summary(case_id)
+
     except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
 
 @app.get("/api/cases/{case_id}/relationships/verify")
+
 def api_case_relationship_verify(case_id:str):
+
     try:return verify_relationship_graph(case_id)
+
     except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
 
 @app.get("/api/intelligence/capabilities")
@@ -3122,3 +3153,338 @@ def api_case_relationship_verify(case_id:str):
 def intelligence_capabilities():
 
     return {"evidence_correlation":correlation_capabilities(),"case_management":case_capabilities(),"relationship_graph":{"enabled":True,"integrated_with_analysis":True,"case_endpoints":True}}
+
+# ============================================================
+
+# ADVANCED PHISHING INVESTIGATION CENTER v23
+
+# ============================================================
+
+from .email_analyzer import analyze_email as analyze_email_artifact
+
+from .brand_guard import analyze_brand as analyze_brand_identity
+
+from .campaign_engine import correlate as correlate_campaign
+
+class EmailInvestigationRequest(BaseModel):
+
+    raw_email: Optional[str]=Field(default=None,max_length=200000)
+
+    headers: Dict[str,Any]=Field(default_factory=dict)
+
+    body: Optional[str]=Field(default=None,max_length=100000)
+
+class BrandInvestigationRequest(BaseModel):
+
+    target: str=Field(...,min_length=3,max_length=2048)
+
+    claimed_brand: Optional[str]=Field(default=None,max_length=100)
+
+class CampaignInvestigationRequest(BaseModel):
+
+    samples: List[Dict[str,Any]]=Field(default_factory=list)
+
+@app.post("/api/phishing/email/analyze")
+
+def api_phishing_email(req:EmailInvestigationRequest):
+
+    return analyze_email_artifact(req.raw_email,req.headers,req.body)
+
+@app.post("/api/phishing/brand/analyze")
+
+def api_phishing_brand(req:BrandInvestigationRequest):
+
+    return analyze_brand_identity(req.target,req.claimed_brand)
+
+@app.post("/api/phishing/campaign/correlate")
+
+def api_phishing_campaign(req:CampaignInvestigationRequest):
+
+    if len(req.samples)<2:raise HTTPException(status_code=400,detail="At least two samples are required for campaign correlation.")
+
+    if len(req.samples)>100:raise HTTPException(status_code=400,detail="Maximum 100 samples per correlation request.")
+
+    return correlate_campaign(req.samples)
+
+@app.get("/api/phishing/advanced/capabilities")
+
+def api_phishing_advanced_capabilities():
+
+    return {"edition":"CyberLab AI Advanced Phishing v23","capabilities":["Passive URL/DNS/IP/RDAP/TLS/threat-intelligence investigation","Trained ML + XAI","Email/header forensics","IOC extraction","SPF/DKIM/DMARC result parsing from supplied headers","Reply-To and Return-Path mismatch evidence","Typosquatting and punycode triage","Evidence-grounded campaign correlation","Relationship graph","Case management and report generation"],"safety":"Defensive/passive analysis only. Correlation and similarity are evidence signals, not attacker attribution."}
+
+# ============================================================
+
+# CYBERLAB ATTACKBOX - isolated virtual training environment
+
+# ============================================================
+
+from . import attackbox_engine as _attackbox
+
+from pydantic import BaseModel as _AttackBoxModel
+
+class _AttackBoxStart(_AttackBoxModel):
+
+    lab_id: str | None = None
+
+class _AttackBoxCommand(_AttackBoxModel):
+
+    session_id: str
+
+    command: str
+
+class _AttackBoxSession(_AttackBoxModel):
+
+    session_id: str
+
+@app.post('/api/attackbox/start')
+
+def attackbox_start(req: _AttackBoxStart):
+
+    try: return _attackbox.start(req.lab_id)
+
+    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+@app.post('/api/attackbox/command')
+
+def attackbox_command(req: _AttackBoxCommand):
+
+    try: return _attackbox.execute(req.session_id,req.command)
+
+    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
+
+@app.post('/api/attackbox/status')
+
+def attackbox_status(req: _AttackBoxSession):
+
+    try: return _attackbox.status(req.session_id)
+
+    except ValueError as exc: raise HTTPException(status_code=404,detail=str(exc))
+
+@app.post('/api/attackbox/release')
+
+def attackbox_release(req: _AttackBoxSession):
+
+    return _attackbox.release(req.session_id)
+
+# Custom AttackBox REST compatibility endpoints.
+
+@app.get('/api/attackbox/{session_id}/status')
+
+def attackbox_status_get(session_id: str):
+
+    try:
+
+        return _attackbox.status(session_id)
+
+    except ValueError as exc:
+
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.post('/api/attackbox/{session_id}/release')
+
+def attackbox_release_by_id(session_id: str):
+
+    return _attackbox.release(session_id)
+
+# CYBERLAB AI - ADVANCED CYBER RANGE
+
+from . import advanced_range as _advanced_range
+
+class _RangeStart(BaseModel):
+
+    scenario_id: str = Field(...,min_length=3,max_length=64)
+
+    lab_id: Optional[str] = None
+
+    seed: Optional[int] = Field(default=None,ge=0,lt=2147483648)
+
+class _RangeAction(BaseModel):
+
+    session_id: str = Field(...,min_length=10,max_length=100)
+
+    event_id: str = Field(...,min_length=2,max_length=64)
+
+class _RangeDecision(_RangeAction):
+
+    action: str = Field(...,min_length=1,max_length=200)
+
+class _RangeDefenseTest(BaseModel):
+
+    session_id: str = Field(...,min_length=10,max_length=100)
+
+    parameters: Dict[str,float] = Field(default_factory=dict)
+
+    repeats: int = Field(default=10,ge=1,le=30)
+
+def _range_execute(operation,*args,**kwargs):
+
+    try:
+
+        return operation(*args,**kwargs)
+
+    except ValueError as exc:
+
+        raise HTTPException(status_code=400,detail=str(exc)) from exc
+
+@app.get('/api/range/catalog')
+
+def range_catalog():
+
+    return _range_execute(_advanced_range.catalog)
+
+@app.get('/api/range/health')
+
+def range_health():
+
+    return _range_execute(_advanced_range.health)
+
+@app.post('/api/range/start')
+
+def range_start(req:_RangeStart):
+
+    kwargs={}
+
+    if req.seed is not None:
+
+        kwargs['seed']=req.seed
+
+    return _range_execute(_advanced_range.start,req.scenario_id,req.lab_id,**kwargs)
+
+@app.get('/api/range/{session_id}/status')
+
+def range_status(session_id:str):
+
+    return _range_execute(_advanced_range.status,session_id)
+
+@app.post('/api/range/inspect')
+
+def range_inspect(req:_RangeAction):
+
+    return _range_execute(_advanced_range.inspect,req.session_id,req.event_id)
+
+@app.get('/api/range/{session_id}/events/{event_id}/options')
+
+def range_options(session_id:str,event_id:str):
+
+    return _range_execute(_advanced_range.decision_options,session_id,event_id)
+
+@app.post('/api/range/decide')
+
+def range_decide(req:_RangeDecision):
+
+    return _range_execute(_advanced_range.decide,req.session_id,req.event_id,req.action)
+
+@app.post('/api/range/contain')
+
+def range_contain(req:_RangeAction):
+
+    return _range_execute(_advanced_range.contain,req.session_id,req.event_id)
+
+@app.post('/api/range/experiment')
+
+def range_defense_test(req:_RangeDefenseTest):
+
+    return _range_execute(_advanced_range.experiment,req.session_id,parameters=req.parameters,repeats=req.repeats)
+
+@app.get('/api/range/{session_id}/graph')
+
+def range_graph(session_id:str):
+
+    return _range_execute(_advanced_range.graph,session_id)
+
+@app.get('/api/range/{session_id}/recommendations')
+
+def range_recommendations(session_id:str):
+
+    return _range_execute(_advanced_range.recommendations,session_id)
+
+@app.get('/api/range/{session_id}/report')
+
+def range_report(session_id:str):
+
+    return _range_execute(_advanced_range.report,session_id)
+
+@app.post('/api/range/{session_id}/reset')
+
+def range_reset(session_id:str):
+
+    return _range_execute(_advanced_range.reset,session_id)
+
+@app.delete('/api/range/{session_id}')
+
+def range_release(session_id:str):
+
+    return _range_execute(_advanced_range.release,session_id)
+
+@app.get("/api/range/debug/routes")
+
+def range_debug_routes():
+
+    return {"routes":[{"path":route.path,"methods":sorted(route.methods or [])} for route in app.routes if route.path.startswith("/api/range/")],"engine_file":getattr(_advanced_range,"__file__","unknown"),"engine_version":getattr(_advanced_range,"ENGINE_VERSION","unknown"),"decision_options_available":callable(getattr(_advanced_range,"decision_options",None)),"experiment_available":callable(getattr(_advanced_range,"experiment",None))}
+
+class _RangeCaseNote(BaseModel):
+
+    session_id: str = Field(...,min_length=10,max_length=100)
+
+    text: str = Field(...,min_length=1,max_length=1200)
+
+    event_id: Optional[str] = None
+
+@app.get('/api/range/{session_id}/casebook')
+
+def range_casebook(session_id:str):
+
+    return _range_execute(_advanced_range.casebook,session_id)
+
+@app.post('/api/range/note')
+
+def range_note(req:_RangeCaseNote):
+
+    return _range_execute(_advanced_range.add_case_note,req.session_id,req.text,req.event_id)
+
+# Mini-SIEM & Threat Hunting API (additive integration)
+
+from .api.siem import router as siem_router
+
+app.include_router(siem_router)
+
+# ============================================================
+
+# CYBERLAB AI - ADVANCED MODULE ROUTERS
+
+# ============================================================
+
+from .api.attack_chain import router as attack_chain_router
+
+from .api.osint_graph import router as osint_graph_router
+
+from .api.digital_twin import router as digital_twin_router
+
+from .api.soc_copilot import router as soc_copilot_router
+
+app.include_router(attack_chain_router)
+
+app.include_router(osint_graph_router)
+
+app.include_router(digital_twin_router)
+
+app.include_router(soc_copilot_router)
+
+
+# ============================================================
+# ADVANCED SOC FRONTEND ROUTES
+# ============================================================
+# Keep /static for existing assets; expose /js for pages that
+# reference scripts using /js/<filename>.js directly.
+ADVANCED_PAGE = FRONT / "advanced.html"
+FRONT_JS = FRONT / "js"
+
+if FRONT_JS.is_dir():
+    app.mount("/js", StaticFiles(directory=str(FRONT_JS)), name="frontend-js")
+
+@app.get("/advanced", include_in_schema=False)
+@app.get("/advanced.html", include_in_schema=False)
+def advanced_frontend():
+    if not ADVANCED_PAGE.is_file():
+        raise HTTPException(status_code=404, detail="frontend/advanced.html was not found.")
+    return FileResponse(ADVANCED_PAGE)

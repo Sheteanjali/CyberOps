@@ -1,268 +1,438 @@
-# ============================================================
+"""CyberLab AI: evidence-aware defensive multi-source correlation (v4.0).
 
-# File Name: evidence_correlation.py
-
-# Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
-
-# Description: Evidence-aware multi-source correlation engine combining URL, OSINT,
-
-# domain/RDAP, SSL/TLS, threat intelligence, ML, XAI and risk results without
-
-# fabricating missing evidence.
-
-# Version: 3.0.0
-
-# ============================================================
-
+No network access. Inputs are observations, not independently verified facts.
+Existing public entry points and primary output keys are preserved.
+"""
 from __future__ import annotations
 
-from datetime import datetime,timezone
-
+from collections import defaultdict
+from datetime import datetime, timezone
 from hashlib import sha256
-
+from hmac import compare_digest
+from itertools import combinations
+import ipaddress
 import json
-
 import math
+from urllib.parse import urlsplit
 
-ENGINE_VERSION="3.0.0"
+ENGINE_VERSION = "4.0.0"
+SOURCE_RELIABILITY = {
+    "Threat Intelligence": .90, "Domain OSINT": .85, "SSL/TLS": .85,
+    "DNS / OSINT": .80, "IP Analysis": .80, "Email Security": .70,
+    "URL Analysis": .70, "Machine Learning": .65, "XAI": .60,
+    "Risk Engine": .55, "Relationship Engine": .75,
+}
+SEVERITY_WEIGHT = {"critical": 1., "high": .85, "medium": .6, "low": .35, "info": .15}
+MAX_ITEMS = 250
 
-SOURCE_RELIABILITY={"Threat Intelligence":0.95,"Domain OSINT":0.90,"SSL/TLS":0.90,"DNS / OSINT":0.85,"IP Analysis":0.85,"Email Security":0.75,"URL Analysis":0.75,"Machine Learning":0.75,"XAI":0.70,"Risk Engine":0.80,"Relationship Engine":0.85}
 
-SEVERITY_WEIGHT={"critical":1.00,"high":0.85,"medium":0.60,"low":0.35,"info":0.15}
+def _now():
+    return datetime.now(timezone.utc).isoformat()
 
-def _now():return datetime.now(timezone.utc).isoformat()
 
-def _num(v,default=None):
-
+def _num(value, default=None):
     try:
-
-        n=float(v)
-
+        if isinstance(value, bool):
+            return default
+        n = float(value)
         return n if math.isfinite(n) else default
+    except (ValueError, TypeError, OverflowError):
+        return default
 
-    except (TypeError,ValueError):return default
 
-def _bool(obj,key):return isinstance(obj,dict) and obj.get(key) is True
+def _dict(value):
+    return value if isinstance(value, dict) else {}
 
-def _available(obj,*keys):return isinstance(obj,dict) and any(obj.get(k) is True for k in keys)
 
-def _fingerprint(data):
+def _list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
 
-    raw=json.dumps(data,sort_keys=True,ensure_ascii=False,default=str,separators=(",",":"))
 
-    return sha256(raw.encode("utf-8")).hexdigest()
+def _json(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str,
+                      separators=(",", ":"), allow_nan=False)
 
-def _item(source,finding,direction="supporting",severity="info",value=None,reliability=None,evidence_id=None):
 
-    severity=str(severity or "info").lower()
+def _fingerprint(value):
+    return sha256(_json(value).encode("utf-8")).hexdigest()
 
-    reliability=_num(reliability,SOURCE_RELIABILITY.get(source,0.70))
 
-    reliability=max(0.0,min(1.0,reliability))
-
-    payload={"source":str(source),"finding":str(finding),"direction":direction,"severity":severity,"value":value,"reliability":round(reliability,3)}
-
-    payload["evidence_id"]=evidence_id or "EC-"+sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()[:10].upper()
-
+def _item(source, finding, direction="supporting", severity="info",
+          value=None, reliability=None, evidence_id=None, *, origin=None):
+    source = str(source or "Unknown")
+    severity = str(severity or "info").lower()
+    if severity not in SEVERITY_WEIGHT:
+        severity = "info"
+    reliability = _num(reliability, SOURCE_RELIABILITY.get(source, .60))
+    reliability = round(max(0., min(1., reliability)), 3)
+    payload = {"source": source, "finding": str(finding), "direction": direction,
+               "severity": severity, "value": value, "reliability": reliability}
+    if origin:
+        payload["origin"] = origin
+    payload["evidence_id"] = evidence_id or "EC-" + _fingerprint(payload)[:16].upper()
     return payload
 
+
 def _dedupe(items):
-
-    out=[];seen=set()
-
+    seen, output = set(), []
     for item in items:
+        key = (item["source"], item["finding"], item["direction"],
+               _json(item.get("value")))
+        if key not in seen:
+            seen.add(key)
+            output.append(item)
+    return output[:MAX_ITEMS]
 
-        key=(str(item.get("source","")),str(item.get("finding","")),json.dumps(item.get("value"),sort_keys=True,default=str))
 
-        if key not in seen:seen.add(key);out.append(item)
+def _normalize_evidence(items, direction):
+    return [{**item, "direction": direction, "category": item["source"],
+             "confidence": round(item["reliability"] * 100, 1),
+             "relationship_ready": True} for item in items]
 
-    return out
 
-def _normalize_evidence(items,direction):
-    out=[]
-    for item in items:
-        if not isinstance(item,dict):continue
-        x=dict(item);x["direction"]=direction;x["category"]=str(x.get("source") or "Unknown")
-        x["confidence"]=round(float(x.get("reliability",0.70))*100,1);x["relationship_ready"]=True;out.append(x)
-    return out
+def _host(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = value.strip()
+    try:
+        host = urlsplit(value if "://" in value else "//" + value).hostname
+        return host.encode("idna").decode("ascii").lower().rstrip(".") if host else None
+    except (ValueError, UnicodeError):
+        return None
 
-def _relationship_hints(features,osint,domain_info,ssl_info,threat_intel):
-    hints=[];host=osint.get("host") or domain_info.get("domain")
-    ips=osint.get("resolved_ips") or []
-    if isinstance(ips,str):ips=[ips]
-    for ip in ips:
-        if host and ip:hints.append({"source":str(host),"target":str(ip),"relation":"resolves_to","evidence_source":"DNS / OSINT"})
-    for key,relation in (("ns_records","uses_nameserver"),("mx_records","uses_mail_server")):
-        values=osint.get(key) or []
-        if isinstance(values,str):values=[values]
-        for value in values:
-            if isinstance(value,dict):value=value.get("value") or value.get("target") or value.get("host") or value.get("exchange")
-            if host and value:hints.append({"source":str(host),"target":str(value).rstrip("."),"relation":relation,"evidence_source":"DNS / OSINT"})
-    registrar=domain_info.get("registrar") or domain_info.get("registrar_name")
-    if host and registrar:hints.append({"source":str(host),"target":str(registrar),"relation":"registered_to","evidence_source":"Domain OSINT"})
-    cert=ssl_info.get("certificate") if isinstance(ssl_info.get("certificate"),dict) else {}
-    cert_id=cert.get("serial_number") or ssl_info.get("serial_number") or cert.get("subject") or ssl_info.get("subject")
-    if host and cert_id:hints.append({"source":str(host),"target":str(cert_id),"relation":"secured_by","evidence_source":"SSL/TLS"})
-    if threat_intel and threat_intel.get("lookup_performed") is True:
-        provider=threat_intel.get("provider") or threat_intel.get("source") or "Threat Intelligence"
-        if host:hints.append({"source":str(host),"target":str(provider),"relation":"observed_by","evidence_source":"Threat Intelligence"})
-    seen=set();out=[]
-    for h in hints:
-        key=(h["source"],h["target"],h["relation"])
-        if key not in seen:seen.add(key);out.append(h)
-    return out
 
-def _strength(items):
+def _ioc(value, family):
+    if isinstance(value, dict):
+        value = next((value.get(k) for k in ("value", "target", "host", "exchange", "ip", "address")
+                      if value.get(k)), None)
+    if not isinstance(value, (str, int)):
+        return None
+    text = str(value).strip().rstrip(".")
+    if not text or len(text) > 500:
+        return None
+    if family == "ip":
+        try:
+            return str(ipaddress.ip_address(text))
+        except ValueError:
+            return None
+    return text.lower()
 
-    total=0.0
 
-    for item in items:
+def _relationship_hints(features, osint, domain_info, ssl_info, threat_intel):
+    host = _host(osint.get("host") or domain_info.get("input_host") or
+                 domain_info.get("domain") or features.get("normalized_url") or "")
+    if not host:
+        return []
+    hints, seen = [], set()
 
-        rel=_num(item.get("reliability"),0.70)
+    def add(target, relation, source, family):
+        normalized = _ioc(target, family)
+        if not normalized:
+            return
+        key = (host, normalized, relation)
+        if key not in seen:
+            seen.add(key)
+            hints.append({"source": host, "target": normalized,
+                          "relation": relation, "evidence_source": source})
 
-        sev=SEVERITY_WEIGHT.get(str(item.get("severity","info")).lower(),0.15)
+    dns = _dict(domain_info.get("dns"))
+    for val in _list(osint.get("resolved_ips") or dns.get("a_records")):
+        add(val, "resolves_to", "DNS / OSINT", "ip")
+    for val in _list(osint.get("ns_records") or dns.get("ns_records") or domain_info.get("nameservers")):
+        add(val, "uses_nameserver", "DNS / OSINT", "domain")
+    for val in _list(osint.get("mx_records") or dns.get("mx_records")):
+        add(val, "uses_mail_server", "DNS / OSINT", "domain")
+    registrar = domain_info.get("registrar") or domain_info.get("registrar_name")
+    if registrar:
+        add(registrar, "registered_to", "Domain OSINT", "text")
+    cert = _dict(ssl_info.get("certificate"))
+    serial = cert.get("serial_number") or ssl_info.get("serial_number")
+    if serial:
+        add(serial, "secured_by", "SSL/TLS", "text")
+    if threat_intel.get("lookup_performed") is True:
+        add(threat_intel.get("provider") or threat_intel.get("source") or "Threat Intelligence",
+            "observed_by", "Threat Intelligence", "text")
+    return hints[:MAX_ITEMS]
 
-        total+=rel*sev
 
-    return total
+def _source_status(features, osint, domain_info, ssl_info, threat_intel, ml, xai):
+    ti_status = str(threat_intel.get("status") or "").lower()
+    ti_has_result = any(k in threat_intel for k in ("malicious_detections", "malicious", "last_analysis_stats"))
+    return {
+        "url_features": bool(features),
+        "dns_ip_osint": (osint.get("lookup_performed") is True or osint.get("dns_lookup_performed") is True),
+        "domain_rdap": domain_info.get("rdap_found") is True or
+                       (domain_info.get("lookup_performed") is True and "rdap_found" not in domain_info),
+        "ssl_tls": ssl_info.get("checked") is True or ssl_info.get("lookup_performed") is True,
+        "threat_intelligence": threat_intel.get("lookup_performed") is True and
+                               (ti_status in {"available", "checked", "completed", "success"} or
+                                (not ti_status and ti_has_result)),
+        "machine_learning": bool(ml) and ml.get("model_loaded") is not False and
+                            _ml_probability(ml) is not None,
+        "xai": bool(xai) and xai.get("available") is not False and
+               bool(xai.get("top_features") or xai.get("features")),
+    }
+
 
 def _ml_probability(ml):
+    if not isinstance(ml, dict):
+        return None
+    value = _num(ml.get("phishing_probability"))
+    if value is None or value < 0 or value > 100:
+        return None
+    return value * 100 if value <= 1 else value
 
-    value=_num(ml.get("phishing_probability")) if isinstance(ml,dict) else None
 
-    if value is None:return None
+def _strength(items):
+    # Cap contribution per evidence source to avoid counting dozens of correlated
+    # indicators as dozens of independent confirmations.
+    buckets = defaultdict(list)
+    for item in items:
+        buckets[item["source"]].append(item["reliability"] *
+                                       SEVERITY_WEIGHT[item["severity"]])
+    return sum(min(1.5, max(values) + .15 * sum(sorted(values, reverse=True)[1:]))
+               for values in buckets.values())
 
-    if 0<=value<=1:value*=100
 
-    return max(0.0,min(100.0,value))
+def correlate(url_features=None, osint=None, domain_info=None, ssl_info=None,
+              threat_intel=None, ml=None, risk=None, xai=None):
+    """Correlate observed evidence without network access or fabricated detections."""
+    raw_url = _dict(url_features)
+    osint, domain_info, ssl_info = map(_dict, (osint, domain_info, ssl_info))
+    threat_intel, ml, risk, xai = map(_dict, (threat_intel, ml, risk, xai))
+    features = _dict(raw_url.get("features")) if isinstance(raw_url.get("features"), dict) else raw_url
+    supporting, conflicting, neutral, gaps, warnings = [], [], [], [], []
 
-def _source_status(features,osint,domain_info,ssl_info,threat_intel,ml,xai):
+    def add(bucket, source, finding, severity="info", value=None, reliability=None, origin=None):
+        direction = "supporting" if bucket is supporting else "conflicting" if bucket is conflicting else "neutral"
+        bucket.append(_item(source, finding, direction, severity, value, reliability, origin=origin))
 
-    ti_status=str(threat_intel.get("status") or "").lower() if isinstance(threat_intel,dict) else ""
+    # Risk contributions are derived assessments, not independent observations.
+    for contribution in _list(risk.get("contributions"))[:MAX_ITEMS]:
+        if not isinstance(contribution, dict):
+            continue
+        direction = str(contribution.get("direction", "supporting")).lower()
+        bucket = conflicting if direction in {"conflicting", "benign", "negative"} else supporting
+        add(bucket, contribution.get("source") or "Risk Engine",
+            contribution.get("indicator") or "Risk indicator",
+            contribution.get("severity") or "info", contribution.get("evidence"),
+            reliability=min(.55, SOURCE_RELIABILITY.get(contribution.get("source"), .55)),
+            origin="derived_risk_contribution")
 
-    return {"url_features":bool(features),"dns_ip_osint":_available(osint,"lookup_performed","dns_lookup_performed"),"domain_rdap":_available(domain_info,"lookup_performed"),"ssl_tls":_available(ssl_info,"checked","lookup_performed"),"threat_intelligence":_available(threat_intel,"lookup_performed") and ti_status in {"available","checked","completed"},"machine_learning":bool(ml) and ml.get("model_loaded",True) is not False,"xai":bool(xai) and xai.get("available",True) is not False}
+    if features.get("uses_https", features.get("has_https")) is True:
+        add(neutral, "URL Analysis", "HTTPS is present; encryption does not establish legitimacy.", value=True)
+    for key, threshold, message, severity in (
+        ("has_userinfo", 1, "URL contains userinfo that can obscure destination.", "high"),
+        ("brand_mismatch_count", 1, "Lexical brand impersonation indicator.", "medium"),
+        ("has_punycode", 1, "Punycode hostname requires visual verification.", "low"),
+        ("suspicious_extension_count", 1, "Potentially risky URL file extension.", "medium"),
+    ):
+        val = features.get(key)
+        if val is True or (_num(val, 0) or 0) >= threshold:
+            add(supporting, "URL Analysis", message, severity, val)
 
-def correlate(url_features=None,osint=None,domain_info=None,ssl_info=None,threat_intel=None,ml=None,risk=None,xai=None):
+    if features.get("uses_https") is False:
+        add(supporting, "URL Analysis", "HTTP URL lacks TLS transport protection.", "low", False)
 
-    url_features=url_features or {};osint=osint or {};domain_info=domain_info or {};ssl_info=ssl_info or {};threat_intel=threat_intel or {};ml=ml or {};risk=risk or {};xai=xai or {}
+    age = _num(domain_info.get("domain_age_days"))
+    if age is not None and (domain_info.get("rdap_found") is True or domain_info.get("lookup_performed") is True):
+        if 0 <= age < 30:
+            add(supporting, "Domain OSINT", "Recently registered domain (under 30 days).", "medium", age)
+        elif age >= 365:
+            add(conflicting, "Domain OSINT", "Older registration weakens the newly registered domain hypothesis, not phishing generally.", "low", age)
 
-    features=url_features.get("features") if isinstance(url_features,dict) and isinstance(url_features.get("features"),dict) else url_features
+    email_sec = _dict(domain_info.get("email_security"))
+    for name, entry in (("SPF", _dict(osint.get("spf"))), ("DMARC", _dict(osint.get("dmarc")))):
+        if entry.get("present") is True:
+            add(neutral, "Email Security", name + " record is present; this does not establish legitimacy.", value=entry.get("policy") or entry.get("records"))
+    if email_sec.get("spf_configured") is True:
+        add(neutral, "Email Security", "SPF DNS policy discovered.", value=True)
+    if email_sec.get("dmarc_configured") is True:
+        add(neutral, "Email Security", "DMARC DNS policy discovered.", value=email_sec.get("dmarc_policy"))
 
-    features=features if isinstance(features,dict) else {}
+    checked = ssl_info.get("checked") is True or ssl_info.get("lookup_performed") is True
+    if checked:
+        valid = ssl_info.get("valid", ssl_info.get("certificate_valid"))
+        host_valid = ssl_info.get("hostname_valid", ssl_info.get("hostname_match"))
+        if valid is True:
+            add(neutral, "SSL/TLS", "TLS certificate checks passed; not proof of site legitimacy.", value=True)
+        elif valid is False:
+            add(supporting, "SSL/TLS", "TLS certificate check failed.", "medium", False)
+        if host_valid is True:
+            add(neutral, "SSL/TLS", "TLS certificate hostname matched.", value=True)
+        elif host_valid is False:
+            add(supporting, "SSL/TLS", "TLS certificate hostname mismatch.", "medium", False)
 
-    supporting=[];conflicting=[];neutral=[];gaps=[]
+    status = _source_status(features, osint, domain_info, ssl_info, threat_intel, ml, xai)
+    if status["threat_intelligence"]:
+        stats = _dict(threat_intel.get("last_analysis_stats"))
+        malicious = _num(threat_intel.get("malicious_detections", threat_intel.get("malicious", stats.get("malicious"))))
+        suspicious = _num(threat_intel.get("suspicious_detections", threat_intel.get("suspicious", stats.get("suspicious"))))
+        if malicious is not None and malicious > 0:
+            add(supporting, "Threat Intelligence", "Provider reported malicious detections.", "high", malicious)
+        if suspicious is not None and suspicious > 0:
+            add(supporting, "Threat Intelligence", "Provider reported suspicious detections.", "medium", suspicious)
+        if malicious == 0 and suspicious == 0:
+            add(neutral, "Threat Intelligence", "Provider reported no malicious/suspicious detections; not proof of safety.", value={"malicious": 0, "suspicious": 0})
+        if malicious is None and suspicious is None:
+            warnings.append("Threat-intelligence lookup was reported complete without usable detection counts.")
 
-    for c in risk.get("contributions") or []:
+    probability = _ml_probability(ml)
+    if status["machine_learning"] and probability is not None:
+        if probability >= 70:
+            add(supporting, "Machine Learning", f"Model phishing score is {probability:.2f}%.", "high", probability)
+        elif probability <= 30:
+            add(conflicting, "Machine Learning", f"Model output leans legitimate ({probability:.2f}%).", "medium", probability)
+        else:
+            add(neutral, "Machine Learning", f"Model output is inconclusive ({probability:.2f}%).", "medium", probability)
+        if not ml.get("calibrated", False):
+            warnings.append("ML probability calibration was not established by supplied evidence.")
 
-        if isinstance(c,dict):supporting.append(_item(c.get("source","Risk Engine"),c.get("indicator","Risk indicator"),"supporting",c.get("severity","info"),c.get("evidence")))
+    if status["xai"]:
+        top = _list(xai.get("top_features") or xai.get("features"))[:5]
+        add(neutral, "XAI", "Model explanation was supplied; it is not independent corroboration.", value=top)
 
-    https=features.get("uses_https",features.get("has_https"))
+    labels = {
+        "url_features": "URL feature evidence unavailable",
+        "dns_ip_osint": "DNS/IP OSINT unavailable or lookup unconfirmed",
+        "domain_rdap": "Domain/RDAP record unavailable",
+        "ssl_tls": "SSL/TLS evidence unavailable",
+        "threat_intelligence": "Threat intelligence unavailable or unconfirmed",
+        "machine_learning": "Valid ML inference unavailable",
+        "xai": "Model explanation unavailable",
+    }
+    for key, available in status.items():
+        if not available:
+            gaps.append({"source": key, "reason": labels[key], "treated_as_benign": False})
 
-    if https is True:neutral.append(_item("URL Analysis","HTTPS is used. Encryption is useful context but does not establish site legitimacy.","neutral","info",True,0.55))
+    supporting, conflicting, neutral = map(_dedupe, (supporting, conflicting, neutral))
+    support_strength, conflict_strength = _strength(supporting), _strength(conflicting)
+    total = support_strength + conflict_strength
+    agreement = round(100 * support_strength / total) if total else 50
+    directional_certainty = round(abs(agreement - 50) * 2)
+    coverage = round(100 * sum(status.values()) / len(status))
+    # Confidence is deliberately limited when only one evidence source is present.
+    directional_sources = {e["source"] for e in supporting + conflicting}
+    independent_sources = directional_sources - {"Risk Engine", "XAI"}
+    confidence = round(.6 * coverage + .4 * directional_certainty) if total else round(.6 * coverage)
+    if len(independent_sources) < 2:
+        confidence = min(confidence, 60)
+    if not total:
+        confidence = min(confidence, 35)
 
-    spf=osint.get("spf") if isinstance(osint.get("spf"),dict) else {}
+    rs = _num(risk.get("risk_score"))
+    if rs is not None and not 0 <= rs <= 100:
+        warnings.append("Risk-engine score outside 0-100 was ignored.")
+        rs = None
+    if rs is None:
+        assessment = "Insufficient risk-engine data"
+    elif rs >= 70:
+        assessment = "High-risk phishing indicators detected"
+    elif rs >= 40:
+        assessment = "Suspicious indicators require analyst verification"
+    else:
+        assessment = "No strong phishing indicators detected from currently available evidence"
 
-    dmarc=osint.get("dmarc") if isinstance(osint.get("dmarc"),dict) else {}
+    state = ("mixed" if supporting and conflicting else "supporting_only" if supporting else
+             "conflicting_only" if conflicting else "insufficient_directional_evidence")
+    hints = _relationship_hints(raw_url, osint, domain_info, ssl_info, threat_intel)
+    source_breakdown = {}
+    for source in sorted({e["source"] for e in supporting + conflicting + neutral}):
+        source_breakdown[source] = {
+            "supporting": sum(e["source"] == source for e in supporting),
+            "conflicting": sum(e["source"] == source for e in conflicting),
+            "neutral": sum(e["source"] == source for e in neutral),
+            "default_reliability": SOURCE_RELIABILITY.get(source, .60),
+        }
+    priorities = []
+    if rs is not None and rs >= 70:
+        priorities.append("Escalate for analyst review according to SOC policy.")
+    if conflicting and supporting:
+        priorities.append("Resolve conflicting observations using primary-source evidence.")
+    if not status["threat_intelligence"]:
+        priorities.append("Obtain a trusted reputation lookup if permitted.")
+    if not status["domain_rdap"]:
+        priorities.append("Review RDAP availability and registration history.")
+    if not status["machine_learning"]:
+        priorities.append("Check model availability and inference quality.")
+    priorities.append("Preserve original evidence, timestamps, and source provenance.")
 
-    if spf.get("present") is True:neutral.append(_item("Email Security","SPF record is present.","neutral","info",spf.get("records"),0.70))
-
-    if dmarc.get("present") is True:neutral.append(_item("Email Security","DMARC record is present.","neutral","info",dmarc.get("policy"),0.75))
-
-    ssl_checked=_available(ssl_info,"checked","lookup_performed")
-
-    ssl_valid=ssl_info.get("valid",ssl_info.get("certificate_valid"))
-
-    hostname_valid=ssl_info.get("hostname_valid",ssl_info.get("hostname_match"))
-
-    if ssl_checked and ssl_valid is True:neutral.append(_item("SSL/TLS","TLS certificate validation succeeded. This confirms transport identity checks, not overall legitimacy.","neutral","info",True,0.70))
-
-    if ssl_checked and hostname_valid is True:neutral.append(_item("SSL/TLS","Certificate hostname matches the analyzed host.","neutral","info",True,0.70))
-
-    if _available(domain_info,"lookup_performed"):
-
-        age=_num(domain_info.get("domain_age_days"))
-
-        if age is not None and age>=365:conflicting.append(_item("Domain OSINT",f"Domain age is approximately {int(age)} days; this is contextual evidence against a newly-created-domain hypothesis.","conflicting","low",age,0.70))
-
-    ti_available=_source_status(features,osint,domain_info,ssl_info,threat_intel,ml,xai)["threat_intelligence"]
-
-    if ti_available:
-
-        malicious=_num(threat_intel.get("malicious_detections",threat_intel.get("malicious")))
-
-        suspicious=_num(threat_intel.get("suspicious_detections",threat_intel.get("suspicious")))
-
-        if malicious==0 and suspicious==0:neutral.append(_item("Threat Intelligence","Available threat-intelligence report contains no malicious or suspicious detections. This is not proof of safety.","neutral","info",{"malicious":0,"suspicious":0},0.80))
-
-    source_status=_source_status(features,osint,domain_info,ssl_info,threat_intel,ml,xai)
-
-    labels={"url_features":"URL feature evidence unavailable","dns_ip_osint":"DNS/IP OSINT unavailable","domain_rdap":"Domain/RDAP evidence unavailable","ssl_tls":"SSL/TLS evidence unavailable","threat_intelligence":"Threat-intelligence evidence unavailable","machine_learning":"ML inference unavailable","xai":"Model explanation unavailable"}
-
-    for key,is_available in source_status.items():
-
-        if not is_available:gaps.append({"source":key,"reason":labels[key],"treated_as_benign":False})
-
-    mlp=_ml_probability(ml);rs=_num(risk.get("risk_score"))
-
-    if mlp is not None:
-
-        if mlp>=70:supporting.append(_item("Machine Learning",f"Model phishing probability is {mlp:.2f}%.","supporting","high",mlp))
-
-        elif mlp<=30:conflicting.append(_item("Machine Learning",f"Model phishing probability is {mlp:.2f}%; model output leans legitimate, subject to model limitations.","conflicting","medium",mlp))
-
-        else:neutral.append(_item("Machine Learning",f"Model phishing probability is inconclusive at {mlp:.2f}%.","neutral","medium",mlp))
-
-    if isinstance(xai,dict) and source_status["xai"]:
-
-        top=xai.get("top_features") or xai.get("features") or []
-
-        if top:neutral.append(_item("XAI",f"Model explanation returned {len(top)} feature contribution item(s).","neutral","info",top[:5]))
-
-    supporting=_dedupe(supporting);conflicting=_dedupe(conflicting);neutral=_dedupe(neutral)
-
-    coverage=round(sum(1 for v in source_status.values() if v)/len(source_status)*100) if source_status else 0
-
-    support_strength=_strength(supporting);conflict_strength=_strength(conflicting);total=support_strength+conflict_strength
-
-    agreement=round(100*support_strength/total) if total else 50
-
-    directional_certainty=abs(agreement-50)*2
-
-    confidence=round(max(0,min(100,coverage*0.60+directional_certainty*0.40)))
-
-    if rs is None:assessment="Insufficient risk-engine data"
-
-    elif rs>=70:assessment="High-risk phishing indicators detected"
-
-    elif rs>=40:assessment="Suspicious indicators require analyst verification"
-
-    else:assessment="No strong phishing indicators detected from currently available evidence"
-
-    conflict_state="mixed" if supporting and conflicting else "supporting_only" if supporting else "conflicting_only" if conflicting else "insufficient_directional_evidence"
-    normalized_evidence={"supporting":_normalize_evidence(supporting,"supporting"),"conflicting":_normalize_evidence(conflicting,"conflicting"),"neutral":_normalize_evidence(neutral,"neutral")}
-    relationship_hints=_relationship_hints(features,osint,domain_info,ssl_info,threat_intel)
-
-    result={"engine":"evidence_correlation","engine_version":ENGINE_VERSION,"generated_at":_now(),"final_assessment":assessment,"risk_score":rs,"risk_level":risk.get("risk_level"),"ml_phishing_probability":mlp,"confidence":{"score":confidence,"level":"High" if confidence>=75 else "Medium" if confidence>=50 else "Low","evidence_agreement":agreement,"coverage":coverage,"directional_certainty":round(directional_certainty),"interpretation":"Confidence reflects evidence availability and directional agreement; it is not phishing probability."},"correlation":{"state":conflict_state,"support_strength":round(support_strength,3),"conflict_strength":round(conflict_strength,3)},"supporting_evidence":supporting,"conflicting_evidence":conflicting,"neutral_context":neutral,"evidence_gaps":gaps,"source_status":source_status,"counts":{"supporting":len(supporting),"conflicting":len(conflicting),"neutral":len(neutral),"gaps":len(gaps)},"normalized_evidence":normalized_evidence,"relationship_hints":relationship_hints,"relationship_engine":{"compatible":True,"schema":"nodes_edges_v1","hint_count":len(relationship_hints)},"limitations":["Correlation is a defensive investigation aid, not proof of maliciousness.","Unavailable evidence is not treated as benign evidence.","HTTPS, SPF, DMARC or a valid TLS certificate alone do not establish legitimacy.","Threat-intelligence non-detection does not prove that a target is safe.","ML and XAI outputs are supporting evidence and remain subject to model limitations."]}
-
-    result["evidence_fingerprint"]=_fingerprint(result)
-
+    result = {
+        "engine": "evidence_correlation", "engine_version": ENGINE_VERSION,
+        "generated_at": _now(), "final_assessment": assessment,
+        "risk_score": rs, "risk_level": risk.get("risk_level"),
+        "ml_phishing_probability": probability,
+        "confidence": {
+            "score": confidence,
+            "level": "High" if confidence >= 75 else "Medium" if confidence >= 50 else "Low",
+            "evidence_agreement": agreement, "coverage": coverage,
+            "directional_certainty": directional_certainty,
+            "interpretation": "Evidence coverage and directional consistency, not phishing probability or independently validated accuracy.",
+        },
+        "correlation": {"state": state, "support_strength": round(support_strength, 3),
+                        "conflict_strength": round(conflict_strength, 3)},
+        "supporting_evidence": supporting, "conflicting_evidence": conflicting,
+        "neutral_context": neutral, "evidence_gaps": gaps, "source_status": status,
+        "counts": {"supporting": len(supporting), "conflicting": len(conflicting),
+                   "neutral": len(neutral), "gaps": len(gaps)},
+        "normalized_evidence": {
+            "supporting": _normalize_evidence(supporting, "supporting"),
+            "conflicting": _normalize_evidence(conflicting, "conflicting"),
+            "neutral": _normalize_evidence(neutral, "neutral"),
+        },
+        "relationship_hints": hints,
+        "relationship_engine": {"compatible": True, "schema": "nodes_edges_v1", "hint_count": len(hints)},
+        "source_breakdown": source_breakdown, "warnings": sorted(set(warnings)),
+        "investigation_priorities": priorities,
+        "scoring_method": "source_capped_heuristic_v1",
+        "limitations": [
+            "Correlation does not prove maliciousness or attacker identity.",
+            "Missing evidence is not treated as benign.",
+            "Risk-engine contributions, ML and XAI may reflect the same underlying URL observations.",
+            "TLS, SPF, DMARC and zero threat-intelligence detections do not prove safety.",
+            "Confidence is a heuristic consistency/coverage indicator, not a calibrated probability.",
+            "SHA-256 fingerprints detect changes only against a separately trusted reference; they are not signatures.",
+        ],
+    }
+    result["evidence_fingerprint"] = _fingerprint(result)
     return result
 
+
 def verify_fingerprint(result):
+    if not isinstance(result, dict) or not isinstance(result.get("evidence_fingerprint"), str):
+        return False
+    value = dict(result)
+    expected = value.pop("evidence_fingerprint")
+    try:
+        return compare_digest(expected, _fingerprint(value))
+    except (ValueError, TypeError):
+        return False
 
-    if not isinstance(result,dict) or not result.get("evidence_fingerprint"):return False
 
-    supplied=str(result.get("evidence_fingerprint"));copy=dict(result);copy.pop("evidence_fingerprint",None)
-
-    return supplied==_fingerprint(copy)
-
-def build_relationship_graph(url=None,url_features=None,osint=None,domain_info=None,ssl_info=None,threat_intel=None,ml=None,risk=None,xai=None,case=None):
-    correlation=correlate(url_features,osint,domain_info,ssl_info,threat_intel,ml,risk,xai)
+def build_relationship_graph(url=None, url_features=None, osint=None, domain_info=None,
+                             ssl_info=None, threat_intel=None, ml=None, risk=None,
+                             xai=None, case=None):
+    correlation = correlate(url_features, osint, domain_info, ssl_info, threat_intel, ml, risk, xai)
     try:
         from .relationship_engine import build_graph
     except ImportError:
         from relationship_engine import build_graph
-    return build_graph(url,url_features=url_features,osint=osint,domain_info=domain_info,ssl_info=ssl_info,threat_intel=threat_intel,ml=ml,xai=xai,correlation=correlation,case=case)
+    return build_graph(url, url_features=url_features, osint=osint, domain_info=domain_info,
+                       ssl_info=ssl_info, threat_intel=threat_intel, ml=ml, xai=xai,
+                       correlation=correlation, case=case)
+
 
 def capabilities():
-    return {"engine_version":ENGINE_VERSION,"multi_source_correlation":True,"evidence_gaps":True,"conflict_detection":True,"neutral_context":True,"source_reliability":True,"severity_weighting":True,"confidence":True,"fingerprinting":True,"fingerprint_verification":True,"normalized_evidence_schema":True,"relationship_hints":True,"relationship_engine_compatible":True,"direct_graph_generation":True,"fabricates_missing_evidence":False}
+    return {
+        "engine_version": ENGINE_VERSION, "multi_source_correlation": True,
+        "evidence_gaps": True, "conflict_detection": True, "neutral_context": True,
+        "source_reliability": True, "severity_weighting": True, "confidence": True,
+        "fingerprinting": True, "fingerprint_verification": True,
+        "normalized_evidence_schema": True, "relationship_hints": True,
+        "relationship_engine_compatible": True, "direct_graph_generation": True,
+        "source_capped_scoring": True, "source_breakdown": True,
+        "investigation_priorities": True, "fabricates_missing_evidence": False,
+        "network_requests": False,
+    }

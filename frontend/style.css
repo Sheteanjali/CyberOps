@@ -6428,3 +6428,52 @@ body.light .v21-node{background:linear-gradient(145deg,#fff,var(--panel2))}
  .cyberlab-v22 #content{padding:20px 16px 42px}
  .cyberlab-v22 .card{padding:16px}
 }
+
+
+/* ============================================================
+File Name: style.css
+Project: AI-Powered Cybersecurity Simulator with OSINT-Based Phishing Detection
+Version: 23.0 Advanced Phishing Investigation Center
+Description: Professional responsive UI for advanced phishing investigation.
+============================================================ */
+.v23-phish{margin-top:18px}.v23-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.v23-head h2{margin:10px 0 5px}.v23-chip{border:1px solid var(--line);border-radius:999px;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:.1em}.v23-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.v23-tabs button{width:auto}.v23-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.v23-grid textarea,.v23-grid input{width:100%;margin:8px 0}.v23-result{border:1px solid var(--line);border-radius:var(--radius);padding:16px;min-height:240px;background:var(--panel2)}.v23-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;font:12px/1.55 Consolas,monospace;margin:0}.v23-grid button{margin-top:8px}@media(max-width:850px){.v23-grid{grid-template-columns:1fr}.v23-head{display:block}.v23-chip{display:inline-block;margin-top:10px}}
+
+
+/* CyberLab AI v24 — additive real-machine workspace; original palette retained */
+.cl24-vm{margin-bottom:22px;border:1px solid var(--line);background:var(--panel)}
+.cl24-vm-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cl24-vm-header h2{margin:10px 0 6px}.cl24-vm-header p{margin:0;max-width:650px}
+.cl24-status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:8px 12px;color:var(--muted);font-size:12px;font-weight:700}
+.cl24-vm-actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+.cl24-console{border:1px solid var(--soc-line);background:var(--terminal-bg);border-radius:12px;overflow:hidden;color:var(--terminal-text)}
+.cl24-console-title{display:flex;align-items:center;gap:9px;padding:11px 16px;background:var(--terminal-surface);border-bottom:1px solid var(--soc-line);font:700 11px Consolas,monospace;letter-spacing:.12em}
+.cl24-dot{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.cl24-console-body{padding:22px;min-height:150px;font:13px/1.7 Consolas,monospace}
+.cl24-console-body p{margin:8px 0}.cl24-console-body code{color:var(--terminal-blue);background:rgba(74,168,255,.09);padding:2px 5px;border-radius:4px}
+.cl24-vm .warn{color:var(--warn)}.cl24-vm .ok{color:var(--ok)}
+@media(max-width:650px){.cl24-vm-header{display:block}.cl24-vm-actions .btn{flex:1}.cl24-console-body{padding:15px}}
+
+/* Unified Guided / Real VM tabs */
+.cl-mode-tabs{display:flex;gap:10px;margin:18px 30px 0;padding:7px;background:var(--panel);border:1px solid var(--line);border-radius:13px}
+.cl-mode-tabs[hidden]{display:none!important}
+.cl-mode-tabs button{flex:1;padding:12px 16px;border-radius:9px;background:transparent;border:1px solid transparent;color:var(--muted);cursor:pointer;font-weight:700}
+.cl-mode-tabs button.cl-mode-active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+@media(max-width:650px){.cl-mode-tabs{margin:12px}.cl-mode-tabs button{padding:10px 6px;font-size:12px}}
+
+/* CyberLab AttackBox - opt-in workspace */
+.clab-workspace{margin:22px 30px;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:var(--shadow)}
+.clab-workspace[hidden]{display:none!important}.clab-head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}.clab-head h2{margin:8px 0;font-size:22px}.clab-pill{font-size:11px;font-weight:800;border:1px solid var(--line);border-radius:100px;padding:8px 14px;color:var(--ok)}.clab-tools{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.clab-terminal{border:1px solid var(--line);border-radius:14px;background:#02070b;overflow:hidden}.clab-title{background:#0a1725;padding:12px 16px;color:#c3d8ee;font:600 12px Consolas,monospace}.clab-terminal pre{white-space:pre-wrap;overflow-wrap:anywhere;height:360px;overflow-y:auto;margin:0;padding:18px;color:#87f0b5;font:13px/1.7 Consolas,monospace}.clab-terminal form{display:flex;align-items:center;gap:10px;padding:12px;background:#07131f}.clab-terminal form span{flex-shrink:0;color:#65b8ff;font:12px Consolas,monospace}.clab-terminal form input{min-width:0;flex:1;background:transparent;border:0;color:#fff;font:13px Consolas,monospace}.clab-terminal form input:focus{outline:none;box-shadow:none}@media(max-width:700px){.clab-workspace{margin:12px;padding:15px}.clab-terminal form{flex-wrap:wrap}.clab-terminal form input{flex-basis:55%}}
+
+/* Advanced Range scoped enhancements; existing dashboard remains unchanged. */
+.cl-range .cr-range-filter{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:15px}
+.cl-range .cr-range-filter input{flex:2;min-width:190px}
+.cl-range .cr-range-filter select{flex:1;min-width:150px}
+.cl-range .cr-range-filter .cr-btn{white-space:nowrap}
+.cl-range .cr-casebook{margin:20px 0}
+.cl-range .cr-casebook-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:20px}
+.cl-range .cr-case-row{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:11px;margin:8px 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.cl-range #crAudit{max-height:230px;overflow-y:auto}
+@media(max-width:800px){.cl-range .cr-casebook-grid{grid-template-columns:1fr}}
+
+/* Mini-SIEM workspace; uses existing theme tokens */
+.siem-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:18px}.siem-kpi{padding:17px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.siem-kpi strong{font-size:25px;display:block}.siem-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}.siem-toolbar>*{flex:1;min-width:130px}.siem-table-wrap{overflow-x:auto}.siem-table{width:100%;border-collapse:collapse;font-size:12px}.siem-table th,.siem-table td{padding:11px;text-align:left;border-bottom:1px solid var(--line)}.siem-table th{color:var(--muted)}.siem-row{cursor:pointer}.siem-row:hover{background:var(--accent-soft)}.siem-pill{padding:3px 8px;border-radius:20px;border:1px solid var(--line);white-space:nowrap}.siem-detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}.siem-muted{color:var(--muted)}

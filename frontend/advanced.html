@@ -1,0 +1,3151 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberLab AI | Advanced Security Operations</title>
+<link rel="stylesheet" href="/static/style.css">
+
+<style>
+:root {
+  --bg:#f5f7fb;
+  --panel:#ffffff;
+  --panel2:#f1f5fb;
+  --text:#17243b;
+  --muted:#64748b;
+  --line:#dce4ef;
+  --accent:#1769db;
+  --accent-soft:#e9f1ff;
+  --good:#099c72;
+  --bad:#d94156;
+  --warning:#bd7505;
+  --shadow:0 5px 22px rgba(22,43,77,.05);
+}
+
+body.dark {
+  --bg:#0d1422;
+  --panel:#172236;
+  --panel2:#202e45;
+  --text:#edf3fc;
+  --muted:#a4b4cb;
+  --line:#34425a;
+  --accent:#69a9ff;
+  --accent-soft:#223c61;
+  --good:#3ed3a0;
+  --bad:#ff8291;
+  --warning:#f8bb59;
+  --shadow:none;
+}
+
+* {box-sizing:border-box}
+
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Inter,Segoe UI,Arial,sans-serif;
+}
+
+button,input,select,textarea {font:inherit}
+
+button {cursor:pointer}
+
+button:disabled {opacity:.5;cursor:not-allowed}
+
+a {color:var(--accent)}
+
+.layout {
+  display:grid;
+  grid-template-columns:260px minmax(0,1fr);
+  min-height:100vh;
+}
+
+.sidebar {
+  position:sticky;
+  top:0;
+  height:100vh;
+  background:var(--panel);
+  border-right:1px solid var(--line);
+  padding:24px 16px;
+  display:flex;
+  flex-direction:column;
+  gap:25px;
+}
+
+.brand {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:8px;
+}
+
+.logo {
+  display:grid;
+  place-items:center;
+  width:45px;
+  height:45px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  border-radius:13px;
+  font-size:23px;
+}
+
+.brand strong {display:block;font-size:17px}
+.brand small {color:var(--muted);font-size:12px}
+
+.nav-label {
+  color:var(--muted);
+  font-size:11px;
+  letter-spacing:1.4px;
+  font-weight:800;
+  margin:0 10px 10px;
+}
+
+.nav a {
+  display:block;
+  padding:12px;
+  text-decoration:none;
+  color:var(--muted);
+  border-radius:9px;
+  margin-bottom:5px;
+  font-size:13px;
+}
+
+.nav a:hover,.nav a.active {
+  background:var(--accent-soft);
+  color:var(--accent);
+}
+
+.sidebar-status {
+  margin-top:auto;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:15px;
+  font-size:12px;
+  line-height:1.7;
+}
+
+.main {min-width:0}
+
+.topbar {
+  position:sticky;
+  top:0;
+  z-index:10;
+  background:var(--panel);
+  border-bottom:1px solid var(--line);
+  padding:17px 28px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+}
+
+.content {
+  padding:27px;
+  max-width:1700px;
+  margin:auto;
+}
+
+.heading {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:15px;
+  margin-bottom:24px;
+}
+
+h1 {font-size:29px;margin:7px 0}
+h2 {font-size:17px;margin:0}
+h3 {font-size:14px;margin:0 0 12px}
+
+.muted {color:var(--muted)}
+.small {font-size:12px}
+
+.kicker {
+  font-size:11px;
+  letter-spacing:1.3px;
+  text-transform:uppercase;
+  font-weight:800;
+  color:var(--accent);
+}
+
+.badge {
+  background:var(--accent-soft);
+  color:var(--accent);
+  padding:6px 10px;
+  border-radius:8px;
+  font-size:11px;
+  font-weight:700;
+  white-space:nowrap;
+}
+
+.card {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:var(--shadow);
+  min-width:0;
+  overflow:hidden;
+}
+
+.card-head {
+  padding:17px 19px;
+  border-bottom:1px solid var(--line);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+}
+
+.card-body {padding:19px}
+
+.grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:17px;
+}
+
+.grid.three {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+
+.full {grid-column:1/-1}
+
+.metrics {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:13px;
+  margin:19px 0;
+}
+
+.metric {padding:19px}
+
+.metric strong {
+  display:block;
+  font-size:27px;
+  margin:10px 0 6px;
+}
+
+.section-title {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin:29px 0 15px;
+  gap:12px;
+}
+
+.form {
+  display:flex;
+  flex-direction:column;
+  gap:13px;
+}
+
+.field label {
+  display:block;
+  margin-bottom:7px;
+  font-size:12px;
+  color:var(--muted);
+}
+
+input,select,textarea {
+  width:100%;
+  background:var(--panel2);
+  color:var(--text);
+  border:1px solid var(--line);
+  border-radius:9px;
+  padding:11px 12px;
+  min-width:0;
+}
+
+textarea {
+  min-height:105px;
+  resize:vertical;
+}
+
+input:focus,select:focus,textarea:focus {
+  outline:2px solid var(--accent-soft);
+  border-color:var(--accent);
+}
+
+.actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:9px;
+}
+
+.btn {
+  padding:10px 14px;
+  border-radius:9px;
+  background:var(--panel2);
+  color:var(--text);
+  border:1px solid var(--line);
+  font-size:12px;
+  font-weight:650;
+}
+
+.btn:hover:not(:disabled) {
+  border-color:var(--accent);
+}
+
+.btn.primary {
+  background:var(--accent);
+  color:#fff;
+  border-color:var(--accent);
+}
+
+.btn.danger {
+  color:var(--bad);
+  border-color:var(--bad);
+}
+
+.tabs {
+  display:flex;
+  flex-wrap:wrap;
+  gap:9px;
+  margin-bottom:18px;
+}
+
+.tab {
+  padding:12px 16px;
+  border-radius:9px;
+  border:1px solid var(--line);
+  background:var(--panel);
+  color:var(--muted);
+  font-weight:700;
+  font-size:12px;
+}
+
+.tab.active {
+  background:var(--accent-soft);
+  color:var(--accent);
+  border-color:var(--accent);
+}
+
+.panel {display:none}
+.panel.active {display:block}
+
+.output {
+  background:var(--panel2);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:15px;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  overflow:auto;
+  max-height:420px;
+  min-height:100px;
+  font-size:12px;
+  line-height:1.65;
+  margin:0;
+}
+
+.status {
+  font-size:12px;
+  color:var(--muted);
+  margin-bottom:12px;
+  min-height:18px;
+}
+
+.status.error {color:var(--bad)}
+.status.success {color:var(--good)}
+
+.table-wrap {
+  overflow:auto;
+  max-height:390px;
+}
+
+table {
+  border-collapse:collapse;
+  width:100%;
+  font-size:12px;
+}
+
+th,td {
+  padding:11px;
+  text-align:left;
+  border-bottom:1px solid var(--line);
+  vertical-align:top;
+}
+
+th {
+  color:var(--muted);
+  font-weight:750;
+}
+
+tr:hover td {background:var(--panel2)}
+
+.empty {
+  color:var(--muted);
+  text-align:center;
+  padding:25px 10px;
+  font-size:13px;
+}
+
+.event-card {
+  padding:15px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel2);
+  margin-bottom:10px;
+}
+
+.event-card p {
+  font-size:13px;
+  line-height:1.6;
+}
+
+.event-card.done {border-color:var(--good)}
+
+.progress-track {
+  height:8px;
+  background:var(--panel2);
+  border-radius:20px;
+  overflow:hidden;
+  margin-top:16px;
+}
+
+.progress-fill {
+  width:0;
+  height:100%;
+  background:var(--accent);
+  transition:width .2s;
+}
+
+.chart {
+  min-height:170px;
+}
+
+.chart svg {
+  width:100%;
+  height:auto;
+  max-height:260px;
+}
+
+.graph {
+  min-height:180px;
+  overflow-x:auto;
+}
+
+.graph svg {display:block}
+
+.chat {
+  max-height:420px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+
+.chat-message {
+  padding:14px;
+  border-radius:12px;
+  background:var(--panel2);
+  border:1px solid var(--line);
+  font-size:13px;
+  line-height:1.65;
+}
+
+.chat-message.user {
+  border-left:3px solid var(--accent);
+}
+
+.chat-message.assistant {
+  border-left:3px solid var(--good);
+}
+
+.chat-message p {margin:7px 0}
+
+.quick-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+.notice {
+  font-size:12px;
+  color:var(--muted);
+  line-height:1.65;
+}
+
+#crError {
+  color:var(--bad);
+  font-size:12px;
+  margin-top:10px;
+}
+
+#crError:empty {display:none}
+
+footer {
+  text-align:center;
+  padding:28px;
+  color:var(--muted);
+  font-size:11px;
+}
+
+@media(max-width:1150px) {
+  .grid.three {grid-template-columns:repeat(2,1fr)}
+  .metrics {grid-template-columns:repeat(2,1fr)}
+}
+
+@media(max-width:850px) {
+  .layout {grid-template-columns:1fr}
+  .sidebar {position:relative;height:auto}
+  .sidebar .nav,.sidebar-status {display:none}
+  .content {padding:17px}
+  .grid,.grid.three {grid-template-columns:1fr}
+  .topbar {padding:15px}
+}
+
+@media(max-width:500px) {
+  .metrics {grid-template-columns:1fr}
+  .heading {flex-direction:column;align-items:flex-start}
+}
+</style>
+</head>
+
+<body>
+
+<div class="layout">
+
+<aside class="sidebar">
+
+  <div class="brand">
+    <div class="logo">🛡</div>
+    <div>
+      <strong>CYBERLAB AI</strong>
+      <small>Advanced Security Operations</small>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <p class="nav-label">PLATFORM</p>
+    <a href="/">Main Dashboard</a>
+    <a href="/static/advanced.html" class="active">Advanced Cyber Range</a>
+    <a href="/docs">API Documentation</a>
+  </nav>
+
+  <nav class="nav">
+    <p class="nav-label">WORKSPACE</p>
+    <a href="#rangeSection">Cyber Range</a>
+    <a href="#analyticsSection">Security Analytics</a>
+    <a href="#socIntelligenceWorkspace">SOC Intelligence</a>
+    <a href="#crEvidencePanel">Evidence & Reports</a>
+  </nav>
+
+  <div class="sidebar-status">
+    <strong id="crConnection">Checking backend...</strong>
+    <p class="muted">
+      Synthetic cyber-range training and locally observed SIEM evidence.
+    </p>
+    <span class="badge">SAFE TRAINING</span>
+  </div>
+
+</aside>
+
+<div class="main">
+
+<header class="topbar">
+  <span class="small muted">
+    CyberLab AI / Advanced Security Operations
+  </span>
+
+  <div class="actions">
+    <button class="btn" id="crThemeToggle" type="button">
+      Dark Mode
+    </button>
+    <a href="/">Back to Dashboard</a>
+  </div>
+</header>
+
+<main class="content">
+
+<div class="heading">
+  <div>
+    <span class="kicker">Security Operations Center</span>
+    <h1>Advanced Cyber Range</h1>
+    <p class="muted">
+      Investigate incidents, analyze evidence, and test defensive decisions.
+    </p>
+  </div>
+  <span class="badge">SIMULATION & ANALYSIS</span>
+</div>
+
+<!-- =====================================================
+     ADVANCED CYBER RANGE
+===================================================== -->
+
+<section id="rangeSection">
+
+<div class="card" id="crScenarioPanel">
+  <div class="card-head">
+    <h2>Advanced Lab Selection</h2>
+    <span class="badge">TRAINING ENGINE</span>
+  </div>
+
+  <div class="card-body">
+    <div class="grid">
+
+      <div class="field">
+        <label for="crScenario">Security Scenario</label>
+        <select id="crScenario">
+          <option value="">Loading scenarios...</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="crDifficulty">Difficulty</label>
+        <select id="crDifficulty">
+          <option value="all">All Levels</option>
+          <option value="Intermediate">Intermediate</option>
+          <option value="Advanced">Advanced</option>
+          <option value="Expert">Expert</option>
+        </select>
+      </div>
+
+    </div>
+
+    <p id="crDescription" class="notice"></p>
+
+    <div class="actions">
+      <button id="crStart" class="btn primary">Start Lab</button>
+      <button id="crReset" class="btn" disabled>Reset Session</button>
+    </div>
+
+    <div id="crError" role="alert"></div>
+  </div>
+</div>
+
+<p class="small muted" id="crSessionLabel">
+  No active range session.
+</p>
+
+<div class="metrics">
+
+  <div class="card metric">
+    <span class="muted small">Available Labs</span>
+    <strong id="crLabCount">—</strong>
+  </div>
+
+  <div class="card metric">
+    <span class="muted small">Progress</span>
+    <strong id="crProgress">0%</strong>
+  </div>
+
+  <div class="card metric">
+    <span class="muted small">Performance Score</span>
+    <strong id="crScore">—</strong>
+  </div>
+
+  <div class="card metric">
+    <span class="muted small">Unresolved Events</span>
+    <strong id="crOpen">—</strong>
+  </div>
+
+</div>
+
+</section>
+
+<!-- =====================================================
+     SECURITY ANALYTICS
+===================================================== -->
+
+<section id="analyticsSection">
+
+<div class="section-title">
+  <div>
+    <span class="kicker">Range Telemetry</span>
+    <h2>Security Analytics</h2>
+  </div>
+  <span class="badge" id="crLiveState">Awaiting Session</span>
+</div>
+
+<div class="grid">
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Incident Response Overview</h2>
+    </div>
+    <div class="card-body chart" id="crIncidentChart">
+      Start a lab to view analytics.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Severity Distribution</h2>
+    </div>
+    <div class="card-body chart" id="crSeverityChart">
+      Awaiting event severity data.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Case Completion</h2>
+    </div>
+    <div class="card-body chart" id="crCompletionChart">
+      No active case.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Event Categories</h2>
+    </div>
+    <div class="card-body chart" id="crCategoryChart">
+      No category data.
+    </div>
+  </div>
+
+</div>
+
+</section>
+
+<!-- =====================================================
+     INCIDENT INVESTIGATION
+===================================================== -->
+
+<div class="section-title">
+  <div>
+    <span class="kicker">Investigation Workspace</span>
+    <h2>Incident Response</h2>
+  </div>
+</div>
+
+<div class="grid">
+
+  <section class="card" id="crTimelinePanel">
+    <div class="card-head">
+      <h2>Incident Timeline</h2>
+      <span class="badge" id="crEventCount">0 EVENTS</span>
+    </div>
+
+    <div class="card-body">
+
+      <div class="grid">
+        <input
+          id="crEventSearch"
+          placeholder="Search event, MITRE, category..."
+        >
+
+        <select id="crEventFilter">
+          <option value="all">All Events</option>
+          <option value="open">Open</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="contained">Contained</option>
+        </select>
+      </div>
+
+      <div id="crEvents" style="margin-top:15px">
+        <p class="empty">Start a lab to view events.</p>
+      </div>
+
+      <div class="progress-track">
+        <div class="progress-fill" id="crProgressBar"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="card" id="crGraphPanel">
+    <div class="card-head">
+      <h2>Attack Sequence</h2>
+      <span class="badge">EVENT GRAPH</span>
+    </div>
+
+    <div class="card-body">
+      <div id="crGraph" class="graph muted">
+        Start a lab to view the event graph.
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="crDefensePanel">
+    <div class="card-head">
+      <h2>Defense Testing</h2>
+      <span class="badge">SIMULATED EXPERIMENT</span>
+    </div>
+
+    <div class="card-body">
+
+      <div class="grid">
+
+        <div class="field">
+          <label for="crDelay">Response Delay (minutes)</label>
+          <input id="crDelay" type="number" min="0" max="120" value="5">
+        </div>
+
+        <div class="field">
+          <label for="crEffect">Control Effectiveness (0–1)</label>
+          <input id="crEffect" type="number" min="0" max="1" step=".05" value=".85">
+        </div>
+
+        <div class="field">
+          <label for="crSensitivity">Detection Sensitivity (0–1)</label>
+          <input id="crSensitivity" type="number" min="0" max="1" step=".05" value=".60">
+        </div>
+
+        <div class="field">
+          <label for="crTrials">Simulation Runs</label>
+          <input id="crTrials" type="number" min="1" max="30" value="10">
+        </div>
+
+      </div>
+
+      <div class="actions" style="margin-top:15px">
+        <button id="crRun" class="btn primary" disabled>
+          Run Defense Test
+        </button>
+
+        <button id="crExport" class="btn" disabled>
+          Download Results
+        </button>
+      </div>
+
+      <div id="crResults" style="margin-top:15px"></div>
+
+      <pre id="crTestOutput" class="output">No defense test completed.</pre>
+
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Defense Test Comparison</h2>
+    </div>
+
+    <div class="card-body chart" id="crExperimentChart">
+      Run a defense test to compare results.
+    </div>
+  </section>
+
+  <section class="card full" id="crEvidencePanel">
+    <div class="card-head">
+      <h2>Evidence & Incident Report</h2>
+      <span class="badge">CASE EVIDENCE</span>
+    </div>
+
+    <div class="card-body">
+
+      <div class="actions">
+        <button id="crReport" class="btn primary" disabled>
+          Generate Report
+        </button>
+
+        <button id="crDownload" class="btn" disabled>
+          Download Report
+        </button>
+      </div>
+
+      <pre id="crEvidence" class="output" style="margin-top:15px">Select an event to inspect evidence.</pre>
+
+    </div>
+  </section>
+
+</div>
+
+<!-- =====================================================
+     CASEBOOK
+===================================================== -->
+
+<section class="card" id="crCasebookPanel" style="margin-top:18px">
+
+  <div class="card-head">
+    <h2>Analyst Casebook & Experiment History</h2>
+    <span class="badge">SESSION AUDIT</span>
+  </div>
+
+  <div class="card-body">
+
+    <div class="grid three">
+
+      <div class="field">
+        <label for="crNoteEvent">Related Event</label>
+        <select id="crNoteEvent">
+          <option value="">General Case Note</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="crNoteText">Analyst Note</label>
+        <input id="crNoteText" maxlength="1200" placeholder="Record your findings...">
+      </div>
+
+      <div class="field">
+        <label>Save Observation</label>
+        <button id="crSaveNote" class="btn primary" disabled>
+          Save Note
+        </button>
+      </div>
+
+    </div>
+
+    <div class="grid" style="margin-top:20px">
+
+      <div>
+        <h3>Investigation Notes</h3>
+        <div id="crNotes" class="notice">No notes available.</div>
+      </div>
+
+      <div>
+        <h3>Experiment History</h3>
+        <div id="crHistory" class="notice">No experiments available.</div>
+
+        <button id="crHistoryExport" class="btn" disabled>
+          Export History
+        </button>
+      </div>
+
+    </div>
+
+    <h3 style="margin-top:20px">Audit Trail</h3>
+    <div id="crAudit" class="notice">No activity recorded.</div>
+
+  </div>
+</section>
+
+<!-- =====================================================
+     SOC INTELLIGENCE WORKSPACE
+===================================================== -->
+
+<section id="socIntelligenceWorkspace">
+
+<div class="section-title">
+  <div>
+    <span class="kicker">Advanced Security Operations</span>
+    <h2>SOC Intelligence Center</h2>
+    <p class="notice">
+      SIEM investigation, attack correlation, local indicator graphs,
+      deterministic SOC analysis, and isolated digital-twin simulation.
+    </p>
+  </div>
+
+  <span class="badge">EVIDENCE-BASED</span>
+</div>
+
+<div class="tabs" role="tablist">
+
+  <button class="tab active" data-socx="siem" type="button">
+    Mini-SIEM
+  </button>
+
+  <button class="tab" data-socx="chain" type="button">
+    Attack Chain
+  </button>
+
+  <button class="tab" data-socx="osint" type="button">
+    OSINT Graph
+  </button>
+
+  <button class="tab" data-socx="twin" type="button">
+    Digital Twin
+  </button>
+
+  <button class="tab" data-socx="copilot" type="button">
+    SOC Copilot
+  </button>
+
+</div>
+
+<!-- SIEM -->
+
+<div class="panel active" id="socx-siem">
+
+  <div class="grid">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>SIEM Threat Hunting</h2>
+        <span class="badge">SECURITY EVENTS</span>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxHuntQuery">Search Query</label>
+          <input id="socxHuntQuery" placeholder="failed_login, IP, username...">
+        </div>
+
+        <div class="actions">
+          <button id="socxHunt" class="btn primary">Hunt Events</button>
+          <button id="socxEvents" class="btn">Load Events</button>
+          <button id="socxLoadCases" class="btn">Load Cases</button>
+          <button id="socxLoadAlerts" class="btn">Load Alerts</button>
+        </div>
+
+        <p class="notice">
+          Searches locally ingested events. No external scanning is performed.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>SIEM Results</h2>
+      </div>
+
+      <div class="card-body">
+        <div class="status" id="socxSiemStatus">Awaiting query.</div>
+        <pre class="output" id="socxSiemOutput">No SIEM results loaded.</pre>
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="card-head">
+        <h2>Investigation Records</h2>
+        <span class="badge">SELECT CASE</span>
+      </div>
+
+      <div class="card-body">
+        <div id="socxSiemTable" class="table-wrap">
+          <p class="empty">Load events, alerts, or cases to view records.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- ATTACK CHAIN -->
+
+<div class="panel" id="socx-chain">
+
+  <div class="grid">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Attack Chain Reconstruction</h2>
+        <span class="badge">CORRELATION</span>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxCaseId">Investigation Case ID</label>
+          <input id="socxCaseId" placeholder="Enter existing SIEM case ID">
+        </div>
+
+        <button id="socxLoadChain" class="btn primary">
+          Reconstruct Attack Chain
+        </button>
+
+        <p class="notice">
+          Relationships are reconstructed from recorded events.
+          Inferred relationships are not confirmed attacker actions.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Correlation Evidence</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxChainStatus" class="status">No case selected.</div>
+        <pre id="socxChainOutput" class="output">Enter a case ID.</pre>
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="card-head">
+        <h2>Attack Chain Visualization</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxChainGraph" class="graph">
+          No attack chain loaded.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- OSINT -->
+
+<div class="panel" id="socx-osint">
+
+  <div class="grid">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Local Intelligence Graph</h2>
+        <span class="badge">SIEM INDICATORS</span>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxIndicator">Investigation Case ID</label>
+          <input id="socxIndicator" placeholder="Enter SIEM case ID">
+        </div>
+
+        <button id="socxLoadOsint" class="btn primary">
+          Build Indicator Graph
+        </button>
+
+        <p class="notice">
+          Uses locally observed IPs, domains, URLs, hosts,
+          and usernames. No live DNS, reputation, or external
+          OSINT lookup is implied.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Indicator Evidence</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxOsintStatus" class="status">No graph loaded.</div>
+        <pre id="socxOsintOutput" class="output">Enter a case ID.</pre>
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="card-head">
+        <h2>Indicator Relationships</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxOsintGraph" class="graph">
+          No indicator relationships loaded.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- DIGITAL TWIN -->
+
+<div class="panel" id="socx-twin">
+
+  <div class="grid">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Digital Twin Cyber Range</h2>
+        <span class="badge">STATE-ONLY SIMULATION</span>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxTwinName">Simulated Organization</label>
+          <input id="socxTwinName" value="CyberLab Training Organization">
+        </div>
+
+        <div class="field">
+          <label for="socxTwinSession">Twin Session ID</label>
+          <input id="socxTwinSession" placeholder="Session ID">
+        </div>
+
+        <div class="actions">
+          <button id="socxCreateTwin" class="btn primary">
+            Create Simulation
+          </button>
+
+          <button id="socxTwinState" class="btn">
+            Load State
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Defensive Actions</h2>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxTwinAsset">Simulated Asset</label>
+          <select id="socxTwinAsset">
+            <option value="">Load a twin session first</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="socxTwinAction">Defensive Action</label>
+          <select id="socxTwinAction">
+            <option value="monitor">Monitor</option>
+            <option value="isolate">Isolate</option>
+            <option value="patch">Patch</option>
+            <option value="restore">Restore</option>
+          </select>
+        </div>
+
+        <button id="socxTwinApply" class="btn primary">
+          Apply Simulated Action
+        </button>
+
+        <p class="notice">
+          Actions change only the synthetic session state.
+          They do not execute commands or modify real devices.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="card-head">
+        <h2>Digital Twin State</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxTwinStatus" class="status">No session active.</div>
+        <pre id="socxTwinOutput" class="output">Create a simulation to begin.</pre>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- SOC COPILOT -->
+
+<div class="panel" id="socx-copilot">
+
+  <div class="grid">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>SOC Copilot Investigation</h2>
+        <span class="badge">DETERMINISTIC ENGINE</span>
+      </div>
+
+      <div class="card-body form">
+
+        <div class="field">
+          <label for="socxCopilotCase">Investigation Case ID</label>
+          <input id="socxCopilotCase" placeholder="Enter existing case ID">
+        </div>
+
+        <div class="field">
+          <label for="socxQuestion">Ask About the Incident</label>
+          <textarea id="socxQuestion" placeholder="Summarize the investigation evidence."></textarea>
+        </div>
+
+        <div class="quick-actions" id="socxCopilotSuggestions"></div>
+
+        <div class="actions">
+          <button id="socxAsk" class="btn primary">
+            Analyze Evidence
+          </button>
+
+          <button id="socxCopilotClear" class="btn">
+            Clear Chat
+          </button>
+
+          <button id="socxCopilotExport" class="btn">
+            Export Analysis
+          </button>
+        </div>
+
+        <p class="notice">
+          Answers are derived from SIEM evidence.
+          The engine does not call an external LLM or execute
+          remediation actions.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Investigation Conversation</h2>
+      </div>
+
+      <div class="card-body">
+        <div id="socxCopilotStatus" class="status">Awaiting question.</div>
+        <div id="socxCopilotChat" class="chat">
+          <p class="empty">Select a case and ask a question.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="card-head">
+        <h2>Detailed Evidence Analysis</h2>
+      </div>
+
+      <div class="card-body">
+        <pre id="socxCopilotOutput" class="output">No analysis available.</pre>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+</section>
+
+<footer>
+  CyberLab AI · Advanced Cyber Range ·
+  Synthetic Training and Evidence-Based Security Operations
+</footer>
+
+</main>
+</div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+
+  const RANGE = "/api/range/";
+  const SIEM = "/api/siem";
+
+  const API = {
+    events: `${SIEM}/events`,
+    alerts: `${SIEM}/alerts`,
+    cases: `${SIEM}/cases`,
+    hunt: `${SIEM}/hunt`,
+    chain: id =>
+      `/api/cases/${encodeURIComponent(id)}/chain`,
+    osint: id =>
+      `/api/intelligence/${encodeURIComponent(id)}/graph`,
+    twinCreate: "/api/twin/sessions",
+    twinState: id =>
+      `/api/twin/${encodeURIComponent(id)}/state`,
+    twinAction: id =>
+      `/api/twin/${encodeURIComponent(id)}/actions`,
+    copilot: "/api/copilot/ask"
+  };
+
+  const state = {
+    scenarios: [],
+    sessionId: null,
+    events: [],
+    report: null,
+    experiment: null,
+    casebook: null,
+    twin: null,
+    copilotHistory: [],
+    rangeBusy: false
+  };
+
+  try {
+    state.sessionId =
+      sessionStorage.getItem("cyberlab-range-session");
+  } catch {}
+
+  // ==================================================
+  // COMMON UTILITIES
+  // ==================================================
+
+  function node(tag, text = "", className = "") {
+    const element = document.createElement(tag);
+    element.textContent = String(text ?? "");
+    if (className) element.className = className;
+    return element;
+  }
+
+  function text(id, value) {
+    const element = $(id);
+    if (element) element.textContent = String(value ?? "");
+  }
+
+  function json(value) {
+    return JSON.stringify(value, null, 2);
+  }
+
+  function list(result, keys) {
+    if (Array.isArray(result)) return result;
+
+    for (const key of keys) {
+      if (Array.isArray(result?.[key])) {
+        return result[key];
+      }
+    }
+
+    return [];
+  }
+
+  function getId(record) {
+    return String(
+      record?.case_id ??
+      record?.event_id ??
+      record?.alert_id ??
+      record?.id ??
+      ""
+    );
+  }
+
+  function status(id, message, error = false) {
+    const element = $(id);
+    if (!element) return;
+
+    element.textContent = message;
+    element.className =
+      `status ${error ? "error" : "success"}`;
+  }
+
+  function errorMessage(error) {
+    text("crError", error?.message || String(error));
+  }
+
+  function clearError() {
+    text("crError", "");
+  }
+
+  function requireValue(id, label) {
+    const value = $(id)?.value?.trim() || "";
+
+    if (!value) {
+      throw new Error(`${label} is required.`);
+    }
+
+    return value;
+  }
+
+  function numberValue(id, min, max, integer = false) {
+    const raw = $(id).value.trim();
+    const value = Number(raw);
+
+    if (
+      !raw ||
+      !Number.isFinite(value) ||
+      value < min ||
+      value > max ||
+      (integer && !Number.isInteger(value))
+    ) {
+      throw new Error(
+        `${id} must be between ${min} and ${max}.`
+      );
+    }
+
+    return value;
+  }
+
+  async function request(url, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      25000
+    );
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          Accept: "application/json",
+          ...(options.body !== undefined
+            ? {"Content-Type":"application/json"}
+            : {}),
+          ...(options.headers || {})
+        },
+        signal: controller.signal
+      });
+
+      const raw = await response.text();
+
+      let result;
+
+      try {
+        result = raw ? JSON.parse(raw) : {};
+      } catch {
+        result = {raw_response:raw};
+      }
+
+      if (!response.ok) {
+        const detail =
+          result.detail ||
+          result.message ||
+          `HTTP ${response.status}`;
+
+        throw new Error(
+          typeof detail === "string"
+            ? detail
+            : json(detail)
+        );
+      }
+
+      return result;
+
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error("Backend request timed out.");
+      }
+
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function post(url, payload = {}) {
+    return request(url, {
+      method:"POST",
+      body:JSON.stringify(payload)
+    });
+  }
+
+  async function task(buttonId, statusId, outputId, callback) {
+    const button = $(buttonId);
+
+    if (button?.disabled) return null;
+
+    if (button) button.disabled = true;
+    status(statusId, "Loading...");
+
+    try {
+      const result = await callback();
+
+      if (outputId) {
+        text(outputId, json(result));
+      }
+
+      status(statusId, "Backend response received.");
+
+      return result;
+
+    } catch (error) {
+      status(statusId, error.message, true);
+
+      if (outputId) {
+        text(outputId, json({error:error.message}));
+      }
+
+      return null;
+
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function download(filename, value) {
+    const blob = new Blob(
+      [json(value)],
+      {type:"application/json"}
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // ==================================================
+  // THEME
+  // ==================================================
+
+  function applyTheme(theme) {
+    const dark = theme === "dark";
+
+    document.body.classList.toggle("dark", dark);
+
+    text(
+      "crThemeToggle",
+      dark ? "Light Mode" : "Dark Mode"
+    );
+
+    try {
+      localStorage.setItem("cyberlab-range-theme", theme);
+    } catch {}
+  }
+
+  $("crThemeToggle").onclick = () => {
+    applyTheme(
+      document.body.classList.contains("dark")
+        ? "light"
+        : "dark"
+    );
+  };
+
+  try {
+    applyTheme(
+      localStorage.getItem("cyberlab-range-theme") ||
+      "light"
+    );
+  } catch {
+    applyTheme("light");
+  }
+
+  // ==================================================
+  // SVG CHARTS
+  // ==================================================
+
+  const NS = "http://www.w3.org/2000/svg";
+
+  function svgNode(tag, attributes = {}, label) {
+    const element = document.createElementNS(NS, tag);
+
+    for (const [key,value] of Object.entries(attributes)) {
+      element.setAttribute(key, String(value));
+    }
+
+    if (label !== undefined) {
+      element.textContent = String(label);
+    }
+
+    return element;
+  }
+
+  function barChart(id, items) {
+    const root = $(id);
+    root.replaceChildren();
+
+    if (!items.length) {
+      root.textContent = "No chart data available.";
+      return;
+    }
+
+    const height = Math.max(170, items.length * 43 + 20);
+
+    const svg = svgNode("svg", {
+      viewBox:`0 0 480 ${height}`,
+      role:"img",
+      "aria-label":"Security analytics bar chart"
+    });
+
+    const max = Math.max(
+      1,
+      ...items.map(item => Number(item.value) || 0)
+    );
+
+    items.forEach((item,index) => {
+      const y = 12 + index * 43;
+      const value = Math.max(0, Number(item.value) || 0);
+
+      svg.append(
+        svgNode("text", {
+          x:8,
+          y:y + 12,
+          fill:"var(--text)",
+          "font-size":12
+        }, String(item.label).slice(0,22))
+      );
+
+      svg.append(
+        svgNode("rect", {
+          x:160,
+          y,
+          width:255,
+          height:18,
+          rx:5,
+          fill:"var(--panel2)"
+        })
+      );
+
+      svg.append(
+        svgNode("rect", {
+          x:160,
+          y,
+          width:255 * value / max,
+          height:18,
+          rx:5,
+          fill:item.color || "var(--accent)"
+        })
+      );
+
+      svg.append(
+        svgNode("text", {
+          x:425,
+          y:y + 13,
+          fill:"var(--text)",
+          "font-size":12
+        }, value)
+      );
+    });
+
+    root.appendChild(svg);
+  }
+
+  function renderRangeAnalytics(result) {
+    const events = Array.isArray(result.events)
+      ? result.events
+      : [];
+
+    text(
+      "crLiveState",
+      events.length
+        ? `${events.length} Session Events`
+        : "No Event Data"
+    );
+
+    if (!events.length) {
+      for (const id of [
+        "crIncidentChart",
+        "crSeverityChart",
+        "crCategoryChart"
+      ]) {
+        text(id, "No event data returned.");
+      }
+    } else {
+      barChart("crIncidentChart", [
+        {label:"Total Events",value:events.length},
+        {
+          label:"Investigated",
+          value:events.filter(e => e.investigated).length,
+          color:"var(--accent)"
+        },
+        {
+          label:"Contained",
+          value:events.filter(e => e.contained).length,
+          color:"var(--good)"
+        },
+        {
+          label:"Unresolved",
+          value:events.filter(e => !e.contained).length,
+          color:"var(--bad)"
+        }
+      ]);
+
+      const severity = new Map();
+
+      events.forEach(event => {
+        const key = String(
+          event.severity || "Unspecified"
+        );
+
+        severity.set(
+          key,
+          (severity.get(key) || 0) + 1
+        );
+      });
+
+      barChart(
+        "crSeverityChart",
+        [...severity].map(([label,value]) => ({
+          label,value
+        }))
+      );
+
+      const categories = new Map();
+
+      events.forEach(event => {
+        const key = String(
+          event.category ||
+          event.type ||
+          "Unspecified"
+        );
+
+        categories.set(
+          key,
+          (categories.get(key) || 0) + 1
+        );
+      });
+
+      barChart(
+        "crCategoryChart",
+        [...categories]
+          .sort((a,b) => b[1] - a[1])
+          .slice(0,6)
+          .map(([label,value]) => ({label,value}))
+      );
+    }
+
+    barChart("crCompletionChart", [
+      {
+        label:"Progress (%)",
+        value:Number(result.progress) || 0
+      },
+      {
+        label:"Score",
+        value:Number(result.score) || 0,
+        color:"var(--good)"
+      }
+    ]);
+  }
+
+  // ==================================================
+  // GRAPH VISUALIZATION
+  // ==================================================
+
+  function drawGraph(id, graph) {
+    const root = $(id);
+    root.replaceChildren();
+
+    const nodes = list(graph, ["nodes"]);
+    const edges = list(graph, ["edges"]);
+
+    if (!nodes.length) {
+      root.textContent = "No graph nodes returned.";
+      return;
+    }
+
+    const limited = nodes.slice(0,35);
+    const columns = Math.min(5,limited.length);
+    const rows = Math.ceil(limited.length / columns);
+
+    const width = Math.max(650,columns * 160);
+    const height = Math.max(180,rows * 120);
+
+    const svg = svgNode("svg", {
+      viewBox:`0 0 ${width} ${height}`,
+      width,
+      height,
+      role:"img",
+      "aria-label":"Evidence relationship graph"
+    });
+
+    const positions = new Map();
+
+    limited.forEach((item,index) => {
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+
+      positions.set(String(item.id), {
+        x:85 + col * 160,
+        y:65 + row * 120
+      });
+    });
+
+    edges.forEach(edge => {
+      const a = positions.get(String(edge.source));
+      const b = positions.get(String(edge.target));
+
+      if (!a || !b) return;
+
+      svg.append(
+        svgNode("line", {
+          x1:a.x,
+          y1:a.y,
+          x2:b.x,
+          y2:b.y,
+          stroke:"var(--accent)",
+          "stroke-width":1.5,
+          "stroke-opacity":.45
+        })
+      );
+    });
+
+    limited.forEach(item => {
+      const p = positions.get(String(item.id));
+
+      svg.append(
+        svgNode("circle", {
+          cx:p.x,
+          cy:p.y,
+          r:24,
+          fill:"var(--accent-soft)",
+          stroke:"var(--accent)",
+          "stroke-width":2
+        })
+      );
+
+      const label = String(
+        item.label || item.id
+      ).slice(0,19);
+
+      svg.append(
+        svgNode("text", {
+          x:p.x,
+          y:p.y + 42,
+          fill:"var(--text)",
+          "font-size":11,
+          "text-anchor":"middle"
+        }, label)
+      );
+    });
+
+    root.appendChild(svg);
+
+    if (nodes.length > limited.length) {
+      root.appendChild(
+        node(
+          "p",
+          `Showing ${limited.length} of ${nodes.length} nodes.`,
+          "notice"
+        )
+      );
+    }
+  }
+
+  // ==================================================
+  // CYBER RANGE CATALOG
+  // ==================================================
+
+  function filterScenarios() {
+    const difficulty = $("crDifficulty").value;
+    const selected = $("crScenario").value;
+
+    const filtered = state.scenarios.filter(
+      scenario =>
+        difficulty === "all" ||
+        scenario.difficulty === difficulty
+    );
+
+    const select = $("crScenario");
+    select.replaceChildren();
+
+    filtered.forEach(scenario => {
+      const option = new Option(
+        `${scenario.title} · ${scenario.difficulty}`,
+        scenario.id
+      );
+
+      select.add(option);
+    });
+
+    if (!filtered.length) {
+      select.add(new Option("No matching labs",""));
+    } else if (filtered.some(s => s.id === selected)) {
+      select.value = selected;
+    }
+
+    updateScenarioDescription();
+  }
+
+  function updateScenarioDescription() {
+    const scenario = state.scenarios.find(
+      s => s.id === $("crScenario").value
+    );
+
+    text(
+      "crDescription",
+      scenario
+        ? `${scenario.description || scenario.title} · ${scenario.events ?? 0} events`
+        : "No matching scenario."
+    );
+  }
+
+  async function loadCatalog() {
+    try {
+      const result = await request(RANGE + "catalog");
+
+      state.scenarios = list(result, ["scenarios"]);
+
+      text("crLabCount", state.scenarios.length);
+      text("crConnection", "● Backend Connected");
+
+      filterScenarios();
+
+    } catch (error) {
+      text("crConnection", "● Backend Unavailable");
+      errorMessage(error);
+    }
+  }
+
+  // ==================================================
+  // RANGE SESSION
+  // ==================================================
+
+  function renderMetrics(result) {
+    const events = Array.isArray(result.events)
+      ? result.events
+      : [];
+
+    const progress = Math.max(
+      0,
+      Math.min(100,Number(result.progress) || 0)
+    );
+
+    text("crProgress", `${progress}%`);
+    text("crScore", `${result.score ?? 0}/100`);
+    text("crOpen", events.filter(e => !e.contained).length);
+    text("crEventCount", `${events.length} EVENTS`);
+
+    $("crProgressBar").style.width = `${progress}%`;
+
+    renderRangeAnalytics(result);
+  }
+
+  async function inspectEvent(eventId) {
+    if (!state.sessionId) return;
+
+    try {
+      clearError();
+
+      const result = await post(RANGE + "inspect", {
+        session_id:state.sessionId,
+        event_id:eventId
+      });
+
+      text("crEvidence", json(result));
+
+      await refreshRange();
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  async function applyEventAction(eventId, action) {
+    try {
+      clearError();
+
+      const result = await post(RANGE + "decide", {
+        session_id:state.sessionId,
+        event_id:eventId,
+        action
+      });
+
+      text("crEvidence", json(result));
+      await refreshRange();
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  async function containEvent(eventId) {
+    try {
+      clearError();
+
+      const result = await post(RANGE + "contain", {
+        session_id:state.sessionId,
+        event_id:eventId
+      });
+
+      text("crEvidence", json(result));
+      await refreshRange();
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  async function showEventActions(eventId, container) {
+    try {
+      const result = await request(
+        RANGE +
+        encodeURIComponent(state.sessionId) +
+        "/events/" +
+        encodeURIComponent(eventId) +
+        "/options"
+      );
+
+      container.replaceChildren();
+
+      list(result, ["options"]).forEach(action => {
+        const button = node(
+          "button",
+          String(action).replaceAll("_"," "),
+          "btn"
+        );
+
+        button.onclick = () =>
+          applyEventAction(eventId,action);
+
+        container.appendChild(button);
+      });
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  function renderEvents(events) {
+    state.events = events;
+
+    const query = $("crEventSearch").value
+      .trim()
+      .toLowerCase();
+
+    const filter = $("crEventFilter").value;
+
+    const filtered = events.filter(event => {
+      const searchable = [
+        event.id,
+        event.summary,
+        event.category,
+        event.mitre_technique,
+        event.severity
+      ].join(" ").toLowerCase();
+
+      if (!searchable.includes(query)) return false;
+
+      if (filter === "contained") {
+        return Boolean(event.contained);
+      }
+
+      if (filter === "reviewed") {
+        return Boolean(event.investigated) &&
+          !event.contained;
+      }
+
+      if (filter === "open") {
+        return !event.contained;
+      }
+
+      return true;
+    });
+
+    const root = $("crEvents");
+    root.replaceChildren();
+
+    if (!filtered.length) {
+      root.appendChild(
+        node("p","No matching incident events.","empty")
+      );
+      return;
+    }
+
+    filtered.forEach(event => {
+      const card = node(
+        "article",
+        "",
+        `event-card ${event.contained ? "done" : ""}`
+      );
+
+      card.appendChild(
+        node(
+          "div",
+          `${event.id} · ${event.time ?? "—"} · ${event.category ?? "Event"} · ${event.mitre_technique ?? "Unmapped"}`,
+          "small muted"
+        )
+      );
+
+      card.appendChild(
+        node("p",event.summary || "No summary.")
+      );
+
+      card.appendChild(
+        node(
+          "p",
+          event.contained
+            ? "✓ Contained"
+            : event.investigated
+              ? "Evidence Reviewed"
+              : "Awaiting Investigation",
+          "small muted"
+        )
+      );
+
+      const actions = node("div","","actions");
+
+      const inspect = node(
+        "button",
+        event.investigated
+          ? "View Evidence"
+          : "Inspect Evidence",
+        "btn"
+      );
+
+      inspect.onclick = () => inspectEvent(event.id);
+
+      const choose = node(
+        "button",
+        "Choose Control",
+        "btn"
+      );
+
+      choose.disabled = !event.investigated;
+
+      choose.onclick = () =>
+        showEventActions(event.id,actions);
+
+      const contain = node(
+        "button",
+        "Apply Containment",
+        "btn"
+      );
+
+      contain.disabled =
+        !event.investigated ||
+        Boolean(event.contained);
+
+      contain.onclick = () => containEvent(event.id);
+
+      actions.append(inspect,choose,contain);
+      card.appendChild(actions);
+      root.appendChild(card);
+    });
+  }
+
+  async function refreshRange() {
+    if (!state.sessionId || state.rangeBusy) return;
+
+    state.rangeBusy = true;
+
+    try {
+      const id = encodeURIComponent(state.sessionId);
+
+      const result = await request(
+        RANGE + id + "/status"
+      );
+
+      const events = Array.isArray(result.events)
+        ? result.events
+        : [];
+
+      renderMetrics(result);
+      renderEvents(events);
+
+      text(
+        "crSessionLabel",
+        `Active Range Session: ${state.sessionId}`
+      );
+
+      for (const control of [
+        "crReset","crReport","crRun"
+      ]) {
+        $(control).disabled = false;
+      }
+
+      try {
+        const graph = await request(
+          RANGE + id + "/graph"
+        );
+
+        drawGraph("crGraph",graph);
+
+      } catch (error) {
+        text("crGraph",error.message);
+      }
+
+      await refreshCasebook(events);
+
+    } catch (error) {
+      errorMessage(error);
+
+    } finally {
+      state.rangeBusy = false;
+    }
+  }
+
+  async function startRange() {
+    const scenarioId = $("crScenario").value;
+
+    if (!scenarioId) {
+      errorMessage("Select a scenario first.");
+      return;
+    }
+
+    $("crStart").disabled = true;
+
+    try {
+      clearError();
+
+      const result = await post(RANGE + "start", {
+        scenario_id:scenarioId
+      });
+
+      if (!result.session_id) {
+        throw new Error(
+          "Backend did not return a session ID."
+        );
+      }
+
+      state.sessionId = result.session_id;
+      state.report = null;
+      state.experiment = null;
+
+      try {
+        sessionStorage.setItem(
+          "cyberlab-range-session",
+          state.sessionId
+        );
+      } catch {}
+
+      $("crDownload").disabled = true;
+      $("crExport").disabled = true;
+
+      text("crEvidence","Lab started. Inspect an event.");
+      text("crTestOutput","No defense test completed.");
+      text("crExperimentChart","Run a defense test.");
+
+      await refreshRange();
+
+    } catch (error) {
+      errorMessage(error);
+
+    } finally {
+      $("crStart").disabled = false;
+    }
+  }
+
+  async function resetRange() {
+    if (!state.sessionId) return;
+
+    try {
+      await post(
+        RANGE +
+        encodeURIComponent(state.sessionId) +
+        "/reset"
+      );
+
+      state.report = null;
+      state.experiment = null;
+
+      $("crDownload").disabled = true;
+      $("crExport").disabled = true;
+
+      text("crEvidence","Range session reset.");
+      text("crTestOutput","No defense test completed.");
+      text("crExperimentChart","Run a defense test.");
+
+      await refreshRange();
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  async function generateReport() {
+    if (!state.sessionId) return;
+
+    try {
+      state.report = await request(
+        RANGE +
+        encodeURIComponent(state.sessionId) +
+        "/report"
+      );
+
+      text("crEvidence",json(state.report));
+      $("crDownload").disabled = false;
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  // ==================================================
+  // DEFENSE EXPERIMENTS
+  // ==================================================
+
+  function renderExperiment(result) {
+    const metrics = result.metrics || {};
+    const root = $("crResults");
+
+    root.replaceChildren();
+
+    const table = node("table");
+    const head = node("tr");
+
+    [
+      "Metric",
+      "Baseline",
+      "Candidate",
+      "Difference"
+    ].forEach(label => {
+      head.appendChild(node("th",label));
+    });
+
+    table.appendChild(head);
+
+    const chartItems = [];
+
+    Object.entries(metrics).forEach(([name,values]) => {
+      const row = node("tr");
+
+      [
+        name.replaceAll("_"," "),
+        values?.baseline_mean ?? "—",
+        values?.candidate_mean ?? "—",
+        values?.paired_difference_mean ?? "—"
+      ].forEach(value => {
+        row.appendChild(node("td",value));
+      });
+
+      table.appendChild(row);
+
+      if (Number.isFinite(Number(values?.candidate_mean))) {
+        chartItems.push({
+          label:name.replaceAll("_"," "),
+          value:Math.abs(Number(values.candidate_mean))
+        });
+      }
+    });
+
+    root.appendChild(table);
+
+    barChart(
+      "crExperimentChart",
+      chartItems.slice(0,6)
+    );
+  }
+
+  async function runDefenseTest() {
+    if (!state.sessionId) return;
+
+    $("crRun").disabled = true;
+
+    try {
+      clearError();
+
+      const parameters = {
+        response_delay:numberValue("crDelay",0,120),
+        control_effectiveness:numberValue("crEffect",0,1),
+        detection_sensitivity:numberValue("crSensitivity",0,1)
+      };
+
+      const repeats = numberValue(
+        "crTrials",1,30,true
+      );
+
+      const result = await post(RANGE + "experiment", {
+        session_id:state.sessionId,
+        parameters,
+        repeats
+      });
+
+      state.experiment = result;
+
+      renderExperiment(result);
+
+      text("crTestOutput",json(result));
+      $("crExport").disabled = false;
+
+      await refreshCasebook();
+
+    } catch (error) {
+      errorMessage(error);
+      text("crTestOutput",error.message);
+
+    } finally {
+      $("crRun").disabled = false;
+    }
+  }
+
+  // ==================================================
+  // CASEBOOK
+  // ==================================================
+
+  function renderCasebookRows(id,items,formatter,empty) {
+    const root = $(id);
+    root.replaceChildren();
+
+    if (!items.length) {
+      root.textContent = empty;
+      return;
+    }
+
+    items.slice().reverse().slice(0,25).forEach(item => {
+      root.appendChild(
+        node("div",formatter(item),"event-card")
+      );
+    });
+  }
+
+  async function refreshCasebook(events = state.events) {
+    if (!state.sessionId) return;
+
+    try {
+      const result = await request(
+        RANGE +
+        encodeURIComponent(state.sessionId) +
+        "/casebook"
+      );
+
+      state.casebook = result;
+
+      const select = $("crNoteEvent");
+      const selected = select.value;
+
+      select.replaceChildren(
+        new Option("General Case Note","")
+      );
+
+      events.forEach(event => {
+        select.add(
+          new Option(
+            `${event.id} · ${String(event.summary || "").slice(0,40)}`,
+            event.id
+          )
+        );
+      });
+
+      select.value = selected;
+
+      renderCasebookRows(
+        "crNotes",
+        result.notes || [],
+        item =>
+          `${item.time || ""} · ${item.event_id || "Case"}: ${item.text}`,
+        "No analyst notes."
+      );
+
+      renderCasebookRows(
+        "crHistory",
+        result.experiments || [],
+        item =>
+          `${item.timestamp || ""} · ${item.repeats} trials · ${json(item.parameters)}`,
+        "No experiments."
+      );
+
+      renderCasebookRows(
+        "crAudit",
+        result.activity || [],
+        item =>
+          `${item.timestamp || item.time || ""} · ${item.action || item.type || "Activity"}`,
+        "No audit entries."
+      );
+
+      $("crSaveNote").disabled = false;
+
+      $("crHistoryExport").disabled =
+        !(result.experiments || []).length;
+
+    } catch (error) {
+      text("crNotes",`Casebook unavailable: ${error.message}`);
+    }
+  }
+
+  async function saveNote() {
+    if (!state.sessionId) return;
+
+    try {
+      const note = requireValue(
+        "crNoteText","Analyst note"
+      );
+
+      await post(RANGE + "note", {
+        session_id:state.sessionId,
+        text:note,
+        event_id:$("crNoteEvent").value || null
+      });
+
+      $("crNoteText").value = "";
+      await refreshCasebook();
+      clearError();
+
+    } catch (error) {
+      errorMessage(error);
+    }
+  }
+
+  // ==================================================
+  // SOC TABS
+  // ==================================================
+
+  function switchSOC(tab) {
+    document.querySelectorAll("[data-socx]")
+      .forEach(button => {
+        const active = button.dataset.socx === tab;
+
+        button.classList.toggle("active",active);
+        button.setAttribute("aria-selected",String(active));
+      });
+
+    document.querySelectorAll(".panel")
+      .forEach(panel => {
+        panel.classList.toggle(
+          "active",
+          panel.id === `socx-${tab}`
+        );
+      });
+  }
+
+  document.querySelectorAll("[data-socx]")
+    .forEach(button => {
+      button.onclick = () =>
+        switchSOC(button.dataset.socx);
+    });
+
+  // ==================================================
+  // SIEM
+  // ==================================================
+
+  function selectCase(caseId, destination = "chain") {
+    const id = String(caseId || "").trim();
+
+    if (!id) return;
+
+    $("socxCaseId").value = id;
+    $("socxIndicator").value = id;
+    $("socxCopilotCase").value = id;
+
+    switchSOC(destination);
+
+    document
+      .getElementById("socIntelligenceWorkspace")
+      .scrollIntoView({behavior:"smooth"});
+  }
+
+  function renderSIEMTable(records,kind) {
+    const root = $("socxSiemTable");
+    root.replaceChildren();
+
+    if (!records.length) {
+      root.appendChild(
+        node("p","No records returned.","empty")
+      );
+      return;
+    }
+
+    const table = node("table");
+
+    const header = node("tr");
+
+    [
+      "ID",
+      "Type / Title",
+      "Severity",
+      "Status / Source",
+      "Investigation"
+    ].forEach(value => {
+      header.appendChild(node("th",value));
+    });
+
+    table.appendChild(header);
+
+    records.slice(0,150).forEach(record => {
+      const row = node("tr");
+
+      const id = getId(record);
+
+      row.appendChild(node("td",id));
+
+      row.appendChild(
+        node(
+          "td",
+          record.title ||
+          record.event_type ||
+          record.rule_name ||
+          "Security Record"
+        )
+      );
+
+      row.appendChild(
+        node("td",record.severity || "—")
+      );
+
+      row.appendChild(
+        node(
+          "td",
+          record.status ||
+          record.source_ip ||
+          "—"
+        )
+      );
+
+      const actions = node("td");
+
+      const caseId =
+        kind === "cases"
+          ? id
+          : record.case_id;
+
+      if (caseId) {
+        const button = node(
+          "button",
+          "Investigate",
+          "btn"
+        );
+
+        button.onclick = () =>
+          selectCase(caseId);
+
+        actions.appendChild(button);
+      } else {
+        actions.textContent = "No linked case";
+      }
+
+      row.appendChild(actions);
+      table.appendChild(row);
+    });
+
+    root.appendChild(table);
+  }
+
+  async function loadSIEM(kind) {
+    const urls = {
+      events:API.events,
+      alerts:API.alerts,
+      cases:API.cases
+    };
+
+    const buttons = {
+      events:"socxEvents",
+      alerts:"socxLoadAlerts",
+      cases:"socxLoadCases"
+    };
+
+    const result = await task(
+      buttons[kind],
+      "socxSiemStatus",
+      "socxSiemOutput",
+      () => request(urls[kind])
+    );
+
+    if (result) {
+      renderSIEMTable(
+        list(result,[kind,"items","results"]),
+        kind
+      );
+    }
+  }
+
+  async function huntSIEM() {
+    const result = await task(
+      "socxHunt",
+      "socxSiemStatus",
+      "socxSiemOutput",
+      async () => {
+        const query = requireValue(
+          "socxHuntQuery","Search query"
+        );
+
+        return post(API.hunt, {
+          query,
+          limit:100
+        });
+      }
+    );
+
+    if (result) {
+      renderSIEMTable(
+        list(result,["events","results","matches","items"]),
+        "events"
+      );
+    }
+  }
+
+  // ==================================================
+  // ATTACK CHAIN
+  // ==================================================
+
+  async function loadAttackChain() {
+    const result = await task(
+      "socxLoadChain",
+      "socxChainStatus",
+      "socxChainOutput",
+      () => request(
+        API.chain(
+          requireValue("socxCaseId","Case ID")
+        )
+      )
+    );
+
+    if (result) {
+      drawGraph("socxChainGraph",result);
+    }
+  }
+
+  // ==================================================
+  // OSINT GRAPH
+  // ==================================================
+
+  async function loadOSINT() {
+    const result = await task(
+      "socxLoadOsint",
+      "socxOsintStatus",
+      "socxOsintOutput",
+      () => request(
+        API.osint(
+          requireValue("socxIndicator","Case ID")
+        )
+      )
+    );
+
+    if (result) {
+      drawGraph("socxOsintGraph",result);
+    }
+  }
+
+  // ==================================================
+  // DIGITAL TWIN
+  // ==================================================
+
+  function renderTwin(result) {
+    const twinState = result.state || result;
+
+    state.twin = result;
+
+    text("socxTwinOutput",json(result));
+
+    const assets = Array.isArray(twinState.assets)
+      ? twinState.assets
+      : [];
+
+    const select = $("socxTwinAsset");
+    const selected = select.value;
+
+    select.replaceChildren();
+
+    assets.forEach(asset => {
+      select.add(
+        new Option(
+          `${asset.name || asset.id} · ${
+            asset.compromised ? "Compromised" : "Not Compromised"
+          }`,
+          asset.id
+        )
+      );
+    });
+
+    if (assets.some(asset => asset.id === selected)) {
+      select.value = selected;
+    }
+
+    if (!assets.length) {
+      select.add(new Option("No assets available",""));
+    }
+
+    status(
+      "socxTwinStatus",
+      "Synthetic digital twin state loaded."
+    );
+  }
+
+  async function createTwin() {
+    const result = await task(
+      "socxCreateTwin",
+      "socxTwinStatus",
+      "socxTwinOutput",
+      () => post(API.twinCreate, {
+        name:requireValue(
+          "socxTwinName",
+          "Organization name"
+        )
+      })
+    );
+
+    if (result) {
+      $("socxTwinSession").value =
+        String(result.session_id || "");
+
+      renderTwin(result);
+    }
+  }
+
+  async function loadTwin() {
+    const result = await task(
+      "socxTwinState",
+      "socxTwinStatus",
+      "socxTwinOutput",
+      () => request(
+        API.twinState(
+          requireValue(
+            "socxTwinSession",
+            "Twin session ID"
+          )
+        )
+      )
+    );
+
+    if (result) renderTwin(result);
+  }
+
+  async function applyTwinAction() {
+    const result = await task(
+      "socxTwinApply",
+      "socxTwinStatus",
+      "socxTwinOutput",
+      () => {
+        const sessionId = requireValue(
+          "socxTwinSession",
+          "Twin session ID"
+        );
+
+        const assetId = requireValue(
+          "socxTwinAsset",
+          "Asset"
+        );
+
+        return post(
+          API.twinAction(sessionId),
+          {
+            asset_id:assetId,
+            action:$("socxTwinAction").value
+          }
+        );
+      }
+    );
+
+    if (result) {
+      renderTwin(result);
+    }
+  }
+
+  // ==================================================
+  // SOC COPILOT
+  // ==================================================
+
+  const PRESETS = [
+    ["Summary","Summarize this investigation case."],
+    ["Timeline","Explain the incident timeline."],
+    ["MITRE","Which MITRE ATT&CK techniques are observed?"],
+    ["Risk","Assess the incident risk and severity."],
+    ["Indicators","List the observed security indicators."],
+    ["Recommendations","Recommend defensive investigation steps."],
+    ["Evidence","What evidence supports this case?"]
+  ];
+
+  function renderCopilotChat() {
+    const root = $("socxCopilotChat");
+    root.replaceChildren();
+
+    if (!state.copilotHistory.length) {
+      root.appendChild(
+        node(
+          "p",
+          "No investigation conversation yet.",
+          "empty"
+        )
+      );
+      return;
+    }
+
+    state.copilotHistory.forEach(entry => {
+      const user = node(
+        "div",
+        "",
+        "chat-message user"
+      );
+
+      user.append(
+        node("strong","SOC Analyst"),
+        node("p",entry.question)
+      );
+
+      const assistant = node(
+        "div",
+        "",
+        "chat-message assistant"
+      );
+
+      assistant.append(
+        node("strong","CyberLab SOC Copilot"),
+        node(
+          "p",
+          entry.response.answer ||
+          "No answer returned."
+        )
+      );
+
+      const evidence =
+        entry.response.evidence_event_ids;
+
+      if (Array.isArray(evidence)) {
+        assistant.appendChild(
+          node(
+            "p",
+            `Supporting event IDs: ${
+              evidence.length
+                ? evidence.join(", ")
+                : "None"
+            }`,
+            "small muted"
+          )
+        );
+      }
+
+      if (entry.response.uncertainty) {
+        assistant.appendChild(
+          node(
+            "p",
+            `Uncertainty: ${entry.response.uncertainty}`,
+            "small muted"
+          )
+        );
+      }
+
+      root.append(user,assistant);
+    });
+
+    root.scrollTop = root.scrollHeight;
+  }
+
+  async function askCopilot() {
+    const result = await task(
+      "socxAsk",
+      "socxCopilotStatus",
+      "socxCopilotOutput",
+      () => {
+        const caseId = requireValue(
+          "socxCopilotCase",
+          "Case ID"
+        );
+
+        const question = requireValue(
+          "socxQuestion",
+          "Question"
+        );
+
+        if (
+          caseId.length < 8 ||
+          caseId.length > 80
+        ) {
+          throw new Error(
+            "Case ID must contain 8–80 characters."
+          );
+        }
+
+        if (
+          question.length < 3 ||
+          question.length > 1000
+        ) {
+          throw new Error(
+            "Question must contain 3–1000 characters."
+          );
+        }
+
+        return post(API.copilot, {
+          case_id:caseId,
+          question
+        });
+      }
+    );
+
+    if (!result) return;
+
+    state.copilotHistory.push({
+      case_id:$("socxCopilotCase").value.trim(),
+      question:$("socxQuestion").value.trim(),
+      response:result,
+      timestamp:new Date().toISOString()
+    });
+
+    renderCopilotChat();
+  }
+
+  function renderCopilotPresets() {
+    const root = $("socxCopilotSuggestions");
+    root.replaceChildren();
+
+    PRESETS.forEach(([label,question]) => {
+      const button = node(
+        "button",
+        label,
+        "btn"
+      );
+
+      button.onclick = () => {
+        $("socxQuestion").value = question;
+      };
+
+      root.appendChild(button);
+    });
+  }
+
+  // ==================================================
+  // EVENT HANDLERS
+  // ==================================================
+
+  $("crDifficulty").onchange = filterScenarios;
+  $("crScenario").onchange = updateScenarioDescription;
+
+  $("crStart").onclick = startRange;
+  $("crReset").onclick = resetRange;
+
+  $("crEventSearch").oninput = () =>
+    renderEvents(state.events);
+
+  $("crEventFilter").onchange = () =>
+    renderEvents(state.events);
+
+  $("crReport").onclick = generateReport;
+  $("crRun").onclick = runDefenseTest;
+
+  $("crDownload").onclick = () => {
+    if (state.report) {
+      download("cyberlab-incident-report.json",state.report);
+    }
+  };
+
+  $("crExport").onclick = () => {
+    if (state.experiment) {
+      download("cyberlab-defense-test.json",state.experiment);
+    }
+  };
+
+  $("crSaveNote").onclick = saveNote;
+
+  $("crHistoryExport").onclick = () => {
+    if (state.casebook) {
+      download(
+        "cyberlab-experiment-history.json",
+        state.casebook.experiments || []
+      );
+    }
+  };
+
+  $("socxEvents").onclick = () => loadSIEM("events");
+  $("socxLoadAlerts").onclick = () => loadSIEM("alerts");
+  $("socxLoadCases").onclick = () => loadSIEM("cases");
+  $("socxHunt").onclick = huntSIEM;
+
+  $("socxLoadChain").onclick = loadAttackChain;
+  $("socxLoadOsint").onclick = loadOSINT;
+
+  $("socxCreateTwin").onclick = createTwin;
+  $("socxTwinState").onclick = loadTwin;
+  $("socxTwinApply").onclick = applyTwinAction;
+
+  $("socxAsk").onclick = askCopilot;
+
+  $("socxCopilotClear").onclick = () => {
+    state.copilotHistory = [];
+    renderCopilotChat();
+
+    text(
+      "socxCopilotOutput",
+      "Conversation cleared."
+    );
+  };
+
+  $("socxCopilotExport").onclick = () => {
+    if (!state.copilotHistory.length) {
+      status(
+        "socxCopilotStatus",
+        "No analysis available for export.",
+        true
+      );
+      return;
+    }
+
+    download(
+      "cyberlab-soc-investigation.json",
+      {
+        case_id:$("socxCopilotCase").value.trim(),
+        generated_at:new Date().toISOString(),
+        analysis_engine:"deterministic_evidence_summary",
+        history:state.copilotHistory,
+        notice:
+          "Locally observed SIEM evidence. Analyst verification required."
+      }
+    );
+  };
+
+  // ==================================================
+  // PUBLIC MODULE INTEGRATION
+  // ==================================================
+
+  window.CyberLabAdvanced = {
+    selectCase,
+    refreshRange,
+    loadAttackChain,
+    loadOSINT,
+    loadTwin,
+    askCopilot,
+    switchSOC
+  };
+
+  // ==================================================
+  // INITIALIZATION
+  // ==================================================
+
+  renderCopilotPresets();
+
+  loadCatalog().then(() => {
+    if (state.sessionId) {
+      refreshRange();
+    }
+  });
+
+  setInterval(() => {
+    if (state.sessionId && !document.hidden) {
+      refreshRange();
+    }
+  },12000);
+
+})();
+</script>
+
+</body>
+</html>

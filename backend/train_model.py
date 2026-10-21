@@ -1,34 +1,73 @@
-# ============================================================
-# File Name: train_model.py
-# Project: AI-Powered Cybersecurity Simulator with
-#          OSINT-Based Phishing Detection
-#
-# Description:
-# Trains the phishing-detection Random Forest model using
-# real URLs from the PhiUSIIL Phishing URL Dataset.
-#
-# Every training URL is processed using the SAME
-# url_analyzer.extract_features() function used during live
-# investigation, so training and prediction use an identical
-# feature schema.
-#
-# PhiUSIIL original labels:
-#     1 = Legitimate
-#     0 = Phishing
-#
-# Project labels:
-#     0 = Legitimate
-#     1 = Phishing
-#
-# The trained model, exact feature list and training metadata
-# are saved together in phishing_model.joblib.
-# ============================================================
 
+"""
+============================================================
+File: backend/train_model.py
+Project: CyberLab AI
+Version: 4.0.0
+
+Advanced Phishing URL Model Training Engine
+
+Features:
+- Real PhiUSIIL dataset
+- Existing url_analyzer.extract_features() integration
+- Exact 30-feature compatibility
+- Correct PhiUSIIL label conversion
+- Dataset and feature validation
+- Duplicate URL conflict detection
+- Duplicate leakage prevention
+- Stratified train/test split
+- Optional domain-grouped evaluation
+- Random Forest with balanced class weights
+- Optional randomized hyperparameter search
+- Optional cross-validation
+- Accuracy, precision, recall, F1
+- ROC-AUC, PR-AUC, balanced accuracy, MCC
+- Confusion matrix and classification report
+- Threshold analysis
+- Feature importance
+- Permutation importance
+- Model and dataset metadata
+- Atomic model artifact writing
+- Saved model verification
+- Structured metrics export
+
+IMPORTANT:
+The saved model package preserves:
+    package["model"]
+    package["features"]
+
+These are required by the existing ml_predictor.py.
+
+Training uses real extracted features. No synthetic
+training samples or fabricated evaluation results.
+
+Dependencies:
+    pip install numpy pandas scikit-learn joblib
+
+Optional environment configuration:
+    CYBERLAB_TRAIN_CV=1
+    CYBERLAB_TRAIN_TUNE=1
+    CYBERLAB_GROUP_SPLIT=1
+    CYBERLAB_PERMUTATION=1
+    CYBERLAB_MAX_ROWS=0
+============================================================
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import platform
+import sys
+import tempfile
+import time
+
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-import json
-import sys
-import time
+from urllib.parse import urlsplit
 
 import joblib
 import numpy as np
@@ -36,16 +75,33 @@ import pandas as pd
 
 from sklearn import __version__ as sklearn_version
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import (
     accuracy_score,
+    average_precision_score,
+    balanced_accuracy_score,
+    classification_report,
     confusion_matrix,
     f1_score,
+    matthews_corrcoef,
+    precision_recall_curve,
     precision_score,
     recall_score,
+    roc_auc_score,
+    roc_curve,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import (
+    GroupShuffleSplit,
+    RandomizedSearchCV,
+    StratifiedKFold,
+    cross_validate,
+    train_test_split,
+)
 
-from .url_analyzer import extract_features
+try:
+    from .url_analyzer import extract_features
+except ImportError:
+    from backend.url_analyzer import extract_features
 
 
 # ============================================================
@@ -60,75 +116,44 @@ DATASET_PATH = (
     / "PhiUSIIL_Phishing_URL_Dataset.csv"
 )
 
-MODEL_DIR = (
-    ROOT
-    / "models"
-)
+MODEL_DIR = ROOT / "models"
 
 MODEL_PATH = (
-    MODEL_DIR
-    / "phishing_model.joblib"
+    MODEL_DIR / "phishing_model.joblib"
 )
 
 METRICS_PATH = (
-    MODEL_DIR
-    / "model_metrics.json"
+    MODEL_DIR / "model_metrics.json"
 )
 
 
 # ============================================================
-# EXACT FEATURES RETURNED BY url_analyzer.py
-# ============================================================
-#
-# IMPORTANT:
-# Do not rename these independently.
-#
-# train_model.py and ml_predictor.py must use the same
-# feature names returned by:
-#
-#     url_analyzer.extract_features(url)["features"]
-#
+# EXACT EXISTING FEATURE SCHEMA
 # ============================================================
 
 FEATURES = [
-
-    # --------------------------------------------------------
-    # CORE STRUCTURAL / LEXICAL FEATURES
-    # --------------------------------------------------------
-
     "url_length",
     "host_length",
     "path_length",
     "query_length",
-
     "dot_count",
     "hyphen_count",
     "at_count",
     "percent_count",
     "equals_count",
     "digit_count",
-
     "subdomain_count",
-
     "uses_https",
     "is_ip_host",
     "has_punycode",
     "has_shortener",
     "has_userinfo",
-
     "suspicious_keyword_count",
     "brand_mismatch_count",
-
     "double_slash_path",
     "many_subdomains",
-
     "host_entropy",
     "url_entropy",
-
-    # --------------------------------------------------------
-    # DEEP URL FEATURES
-    # --------------------------------------------------------
-
     "path_depth",
     "query_parameter_count",
     "encoded_character_count",
@@ -143,8 +168,10 @@ FEATURES = [
 
 
 # ============================================================
-# TRAINING CONFIGURATION
+# CONFIGURATION
 # ============================================================
+
+VERSION = "4.0.0"
 
 TEST_SIZE = 0.20
 RANDOM_STATE = 42
@@ -155,51 +182,186 @@ MIN_SAMPLES_SPLIT = 4
 MIN_SAMPLES_LEAF = 2
 
 PROGRESS_INTERVAL = 5000
-
-# Print only the first few invalid rows so the terminal
-# does not get flooded with thousands of messages.
 MAX_PRINTED_ERRORS = 10
 
+DEFAULT_THRESHOLD = 0.50
+
+CV_FOLDS = 5
+SEARCH_ITERATIONS = 12
+
+MAX_FEATURE_ABS_VALUE = 1e9
+
+
+def _env_bool(name, default=False):
+    raw = os.getenv(name)
+
+    if raw is None:
+        return default
+
+    return raw.strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
+def _env_int(name, default=0):
+    try:
+        return max(0, int(os.getenv(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+ENABLE_CV = _env_bool("CYBERLAB_TRAIN_CV")
+ENABLE_TUNING = _env_bool("CYBERLAB_TRAIN_TUNE")
+ENABLE_GROUP_SPLIT = _env_bool("CYBERLAB_GROUP_SPLIT")
+ENABLE_PERMUTATION = _env_bool(
+    "CYBERLAB_PERMUTATION"
+)
+
+MAX_ROWS = _env_int(
+    "CYBERLAB_MAX_ROWS",
+    0
+)
+
 
 # ============================================================
-# DISPLAY HELPERS
+# UTILITIES
 # ============================================================
-
-def _line():
-
-    print(
-        "=" * 64
-    )
-
-
-def _section(title):
-
-    print()
-
-    _line()
-
-    print(
-        title
-    )
-
-    _line()
-
 
 def _utc_now():
-
     return datetime.now(
         timezone.utc
     ).isoformat()
 
 
+def _line():
+    print("=" * 70)
+
+
+def _section(title):
+    print()
+    _line()
+    print(title)
+    _line()
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+
+    with open(path, "rb") as file:
+        while True:
+            block = file.read(1024 * 1024)
+
+            if not block:
+                break
+
+            digest.update(block)
+
+    return digest.hexdigest()
+
+
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {
+            str(k): _json_safe(v)
+            for k, v in value.items()
+        }
+
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+
+    if isinstance(value, np.ndarray):
+        return _json_safe(value.tolist())
+
+    if isinstance(value, np.integer):
+        return int(value)
+
+    if isinstance(value, np.floating):
+        return float(value)
+
+    if isinstance(value, np.bool_):
+        return bool(value)
+
+    if isinstance(value, Path):
+        return str(value)
+
+    return value
+
+
+def _atomic_joblib_dump(payload, destination):
+    destination.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            suffix=".joblib",
+            prefix=".model_",
+            dir=destination.parent,
+            delete=False
+        ) as temp:
+            temp_path = Path(temp.name)
+
+        joblib.dump(
+            payload,
+            temp_path,
+            compress=3
+        )
+
+        os.replace(
+            temp_path,
+            destination
+        )
+
+    finally:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+
+
+def _atomic_json_dump(payload, destination):
+    destination.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".json",
+            prefix=".metrics_",
+            dir=destination.parent,
+            delete=False
+        ) as temp:
+            temp_path = Path(temp.name)
+
+            json.dump(
+                _json_safe(payload),
+                temp,
+                indent=4,
+                allow_nan=False
+            )
+
+        os.replace(
+            temp_path,
+            destination
+        )
+
+    finally:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+
+
 # ============================================================
-# FIND DATASET URL COLUMN
+# DATASET COLUMN DISCOVERY
 # ============================================================
 
-def find_url_column(
-    dataframe
-):
-
+def find_url_column(dataframe):
     candidates = [
         "URL",
         "url",
@@ -211,25 +373,16 @@ def find_url_column(
     ]
 
     for column in candidates:
-
         if column in dataframe.columns:
-
             return column
 
     raise RuntimeError(
-        "Could not find the URL column in the dataset. "
+        "Could not find URL column. "
         f"Available columns: {list(dataframe.columns)}"
     )
 
 
-# ============================================================
-# FIND DATASET LABEL COLUMN
-# ============================================================
-
-def find_label_column(
-    dataframe
-):
-
+def find_label_column(dataframe):
     candidates = [
         "label",
         "Label",
@@ -241,281 +394,234 @@ def find_label_column(
     ]
 
     for column in candidates:
-
         if column in dataframe.columns:
-
             return column
 
     raise RuntimeError(
-        "Could not find the label column in the dataset. "
+        "Could not find label column. "
         f"Available columns: {list(dataframe.columns)}"
     )
 
 
 # ============================================================
-# NORMALIZE PHIUSIIL LABEL
+# LABEL NORMALIZATION
 # ============================================================
 
-def convert_label(
-    value
-):
-
+def convert_label(value):
     """
-    PhiUSIIL convention:
-
+    PhiUSIIL:
         1 = Legitimate
         0 = Phishing
 
-    Project convention:
-
+    CyberLab AI:
         0 = Legitimate
         1 = Phishing
     """
 
     try:
-
-        numeric = int(
-            float(value)
-        )
-
-    except (
-        TypeError,
-        ValueError
-    ) as exc:
-
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"Invalid dataset label: {value!r}"
+            f"Invalid label: {value!r}"
         ) from exc
 
-    if numeric not in {
-        0,
-        1
-    }:
-
+    if not math.isfinite(numeric):
         raise ValueError(
-            "Dataset label must be 0 or 1. "
-            f"Received: {numeric}"
+            "Label must be finite."
         )
 
-    return (
-        1
-        - numeric
-    )
+    if numeric not in {0.0, 1.0}:
+        raise ValueError(
+            f"Label must be 0 or 1: {value!r}"
+        )
+
+    return 1 - int(numeric)
 
 
 # ============================================================
-# NORMALIZE FEATURE VALUE
+# FEATURE NORMALIZATION
 # ============================================================
 
-def normalize_feature_value(
-    feature_name,
-    value
-):
-
-    """
-    Convert bool/int/float feature values into finite floats.
-
-    RandomForest accepts numeric values. Boolean URL features
-    therefore become 0.0 or 1.0.
-    """
-
-    if isinstance(
-        value,
-        bool
-    ):
-
-        return float(
-            int(value)
-        )
+def normalize_feature_value(feature_name, value):
+    if isinstance(value, bool):
+        return float(int(value))
 
     try:
-
-        numeric = float(
-            value
-        )
-
-    except (
-        TypeError,
-        ValueError
-    ) as exc:
-
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"Feature '{feature_name}' is not numeric: "
-            f"{value!r}"
+            f"Feature {feature_name!r} is not numeric."
         ) from exc
 
-    if not np.isfinite(
-        numeric
-    ):
-
+    if not np.isfinite(numeric):
         raise ValueError(
-            f"Feature '{feature_name}' contains "
-            f"a non-finite value: {value!r}"
+            f"Feature {feature_name!r} is not finite."
+        )
+
+    if abs(numeric) > MAX_FEATURE_ABS_VALUE:
+        raise ValueError(
+            f"Feature {feature_name!r} is out of range."
         )
 
     return numeric
 
 
 # ============================================================
-# EXTRACT ONE TRAINING ROW
+# FEATURE EXTRACTION
 # ============================================================
 
-def build_feature_row(
-    url
-):
+def build_feature_row(url):
+    if pd.isna(url):
+        raise ValueError("URL is empty.")
 
-    """
-    Process one dataset URL through the real project
-    url_analyzer.py.
-
-    This is intentionally the same feature extraction path
-    used by the live phishing investigator.
-    """
-
-    if pd.isna(
-        url
-    ):
-
-        raise ValueError(
-            "URL is empty."
-        )
-
-    url = str(
-        url
-    ).strip()
+    url = str(url).strip()
 
     if not url:
+        raise ValueError("URL is empty.")
 
-        raise ValueError(
-            "URL is empty."
+    analysis = extract_features(url)
+
+    if not isinstance(analysis, dict):
+        raise RuntimeError(
+            "URL analyzer must return a dictionary."
         )
 
-    analysis = extract_features(
-        url
-    )
+    extracted = analysis.get("features")
 
-    if not isinstance(
-        analysis,
-        dict
-    ):
-
+    if not isinstance(extracted, dict):
         raise RuntimeError(
-            "extract_features() did not return a dictionary."
-        )
-
-    extracted = analysis.get(
-        "features"
-    )
-
-    if not isinstance(
-        extracted,
-        dict
-    ):
-
-        raise RuntimeError(
-            "url_analyzer.py did not return a valid "
-            "'features' dictionary."
+            "URL analyzer returned no features dictionary."
         )
 
     missing = [
-        feature
-        for feature in FEATURES
-        if feature not in extracted
+        name
+        for name in FEATURES
+        if name not in extracted
     ]
 
     if missing:
-
         raise RuntimeError(
-            "url_analyzer.py is missing required feature(s): "
-            + ", ".join(
-                missing
-            )
+            "Missing analyzer features: "
+            + ", ".join(missing)
         )
 
-    feature_row = {}
-
-    for feature in FEATURES:
-
-        feature_row[
-            feature
-        ] = normalize_feature_value(
-            feature,
-            extracted[
-                feature
-            ]
+    return {
+        name: normalize_feature_value(
+            name,
+            extracted[name]
         )
+        for name in FEATURES
+    }
 
-    return feature_row
-
-
-# ============================================================
-# VERIFY ANALYZER FEATURE SCHEMA
-# ============================================================
 
 def verify_feature_schema():
-
-    """
-    Run one known safe test URL before processing the complete
-    dataset. This catches train/analyzer schema mismatches
-    immediately instead of silently skipping 235k rows.
-    """
-
-    test_url = (
-        "https://example.com/"
-        "account/test?id=123"
+    row = build_feature_row(
+        "https://example.com/account/test?id=123"
     )
 
-    try:
-
-        row = build_feature_row(
-            test_url
-        )
-
-    except Exception as exc:
-
+    if list(row.keys()) != FEATURES:
         raise RuntimeError(
-            "Feature-schema validation failed before training. "
-            "train_model.py and url_analyzer.py are not "
-            f"compatible. Reason: {exc}"
-        ) from exc
-
-    if len(
-        row
-    ) != len(
-        FEATURES
-    ):
-
-        raise RuntimeError(
-            "Feature-schema validation failed. "
-            f"Expected {len(FEATURES)} features but "
-            f"received {len(row)}."
+            "Feature schema mismatch."
         )
 
     print(
-        "[OK] URL analyzer feature schema validated."
-    )
-
-    print(
-        f"[OK] Feature count: {len(FEATURES)}"
+        f"[OK] Analyzer schema verified: "
+        f"{len(FEATURES)} features"
     )
 
 
 # ============================================================
-# LOAD AND VALIDATE DATASET
+# URL CANONICALIZATION FOR DEDUPLICATION
+# ============================================================
+
+def _canonical_url(value):
+    """
+    Conservative canonicalization.
+
+    Fragments are removed. Query parameter order
+    and path casing are preserved.
+    """
+
+    raw = str(value).strip()
+
+    if not raw:
+        return ""
+
+    if "://" not in raw:
+        raw = "https://" + raw
+
+    try:
+        parsed = urlsplit(raw)
+
+        host = (
+            parsed.hostname or ""
+        ).lower().rstrip(".")
+
+        if not host:
+            return raw
+
+        scheme = parsed.scheme.lower()
+
+        port = parsed.port
+
+        default_port = (
+            (scheme == "https" and port == 443)
+            or (scheme == "http" and port == 80)
+        )
+
+        authority = host
+
+        if port and not default_port:
+            authority += f":{port}"
+
+        return (
+            f"{scheme}://{authority}"
+            f"{parsed.path or '/'}"
+            f"{'?' + parsed.query if parsed.query else ''}"
+        )
+
+    except (ValueError, TypeError):
+        return raw
+
+
+def _hostname(value):
+    raw = str(value).strip()
+
+    if "://" not in raw:
+        raw = "https://" + raw
+
+    try:
+        return (
+            urlsplit(raw).hostname or ""
+        ).lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
+def _group_domain(value):
+    """
+    Group by hostname.
+
+    This is conservative for preventing exact-host
+    overlap but does not guarantee separation of
+    related registrable domains.
+    """
+
+    return _hostname(value) or _canonical_url(value)
+
+
+# ============================================================
+# DATASET LOADING
 # ============================================================
 
 def load_dataset():
-
-    if not DATASET_PATH.exists():
-
+    if not DATASET_PATH.is_file():
         raise RuntimeError(
-            "PhiUSIIL dataset was not found.\n"
-            f"Expected location:\n{DATASET_PATH}"
+            "PhiUSIIL dataset not found:\n"
+            f"{DATASET_PATH}"
         )
 
-    print(
-        f"Dataset: {DATASET_PATH.name}"
-    )
+    print(f"Dataset: {DATASET_PATH}")
 
     dataframe = pd.read_csv(
         DATASET_PATH,
@@ -523,14 +629,9 @@ def load_dataset():
     )
 
     if dataframe.empty:
-
         raise RuntimeError(
             "Dataset is empty."
         )
-
-    print(
-        f"Total dataset rows: {len(dataframe)}"
-    )
 
     url_column = find_url_column(
         dataframe
@@ -540,13 +641,14 @@ def load_dataset():
         dataframe
     )
 
-    print(
-        f"URL column: {url_column}"
-    )
+    if MAX_ROWS:
+        dataframe = dataframe.iloc[
+            :MAX_ROWS
+        ].copy()
 
-    print(
-        f"Label column: {label_column}"
-    )
+    print(f"Rows loaded: {len(dataframe)}")
+    print(f"URL column: {url_column}")
+    print(f"Label column: {label_column}")
 
     return (
         dataframe,
@@ -556,244 +658,457 @@ def load_dataset():
 
 
 # ============================================================
-# BUILD TRAINING DATA
+# DUPLICATE / CONFLICT HANDLING
 # ============================================================
 
-def build_training_data(
+def prepare_dataset(
     dataframe,
     url_column,
     label_column
 ):
+    """
+    Remove conflicting labels for the same canonical URL.
 
-    feature_rows = []
-    labels = []
+    This prevents the same URL being simultaneously
+    labeled phishing and legitimate.
+    """
 
-    skipped_count = 0
-    printed_errors = 0
+    records = []
+    invalid_labels = 0
 
-    total_rows = len(
-        dataframe
+    for url, label in dataframe[
+        [url_column, label_column]
+    ].itertuples(index=False, name=None):
+
+        if pd.isna(url):
+            continue
+
+        try:
+            converted = convert_label(label)
+        except ValueError:
+            invalid_labels += 1
+            continue
+
+        canonical = _canonical_url(url)
+
+        if not canonical:
+            continue
+
+        records.append({
+            "url": str(url).strip(),
+            "canonical_url": canonical,
+            "label": converted,
+            "host_group": _group_domain(url)
+        })
+
+    if not records:
+        raise RuntimeError(
+            "No valid labeled URL records."
+        )
+
+    clean = pd.DataFrame(records)
+
+    label_counts = clean.groupby(
+        "canonical_url"
+    )["label"].nunique()
+
+    conflicting_urls = set(
+        label_counts[
+            label_counts > 1
+        ].index
     )
+
+    conflict_rows = clean[
+        "canonical_url"
+    ].isin(conflicting_urls).sum()
+
+    clean = clean[
+        ~clean["canonical_url"].isin(
+            conflicting_urls
+        )
+    ].copy()
+
+    before_dedup = len(clean)
+
+    clean = clean.drop_duplicates(
+        subset=["canonical_url"],
+        keep="first"
+    ).reset_index(drop=True)
+
+    stats = {
+        "input_rows": len(dataframe),
+        "invalid_label_rows": invalid_labels,
+        "conflicting_url_count": len(
+            conflicting_urls
+        ),
+        "conflicting_rows_removed": int(
+            conflict_rows
+        ),
+        "duplicate_rows_removed": (
+            before_dedup - len(clean)
+        ),
+        "unique_labeled_urls": len(clean)
+    }
+
+    if clean["label"].nunique() != 2:
+        raise RuntimeError(
+            "Both legitimate and phishing classes "
+            "are required after deduplication."
+        )
+
+    return clean, stats
+
+
+# ============================================================
+# BUILD FEATURE MATRIX
+# ============================================================
+
+def build_training_data(
+    dataframe,
+    url_column=None,
+    label_column=None
+):
+    """
+    Backward-compatible function.
+
+    Accepts either:
+      1. Original dataset + URL/label column names
+      2. Prepared dataset with 'url' and 'label'
+
+    Returns:
+        X, y, skipped_count
+
+    Group information is attached to X.attrs.
+    """
+
+    if (
+        "url" in dataframe.columns
+        and "label" in dataframe.columns
+        and url_column is None
+    ):
+        clean = dataframe
+
+    else:
+        clean, _ = prepare_dataset(
+            dataframe,
+            url_column,
+            label_column
+        )
+
+    rows = []
+    labels = []
+    groups = []
+
+    skipped = 0
+    printed_errors = 0
 
     started = time.perf_counter()
 
-    print()
+    total = len(clean)
 
     print(
-        "Extracting URL features using url_analyzer.py..."
+        "Extracting real URL features "
+        "using url_analyzer.py..."
     )
 
-    print(
-        "This may take time because every real dataset URL "
-        "is being processed through the project analyzer."
-    )
-
-    print()
-
-    for position, row in enumerate(
-        dataframe[
-            [
-                url_column,
-                label_column
-            ]
-        ].itertuples(
-            index=False,
-            name=None
-        ),
+    for index, record in enumerate(
+        clean.itertuples(index=False),
         start=1
     ):
-
-        raw_url = row[0]
-        raw_label = row[1]
-
         try:
-
-            feature_row = build_feature_row(
-                raw_url
+            row = build_feature_row(
+                record.url
             )
 
-            label = convert_label(
-                raw_label
-            )
-
-            feature_rows.append(
-                feature_row
-            )
-
+            rows.append(row)
             labels.append(
-                label
+                int(record.label)
+            )
+            groups.append(
+                _group_domain(record.url)
             )
 
         except Exception as exc:
+            skipped += 1
 
-            skipped_count += 1
-
-            if (
-                printed_errors
-                < MAX_PRINTED_ERRORS
-            ):
-
+            if printed_errors < MAX_PRINTED_ERRORS:
                 printed_errors += 1
 
-                safe_url = str(
-                    raw_url
-                )[:120]
-
+                # Avoid logging full URLs because
+                # they can contain sensitive parameters.
                 print(
-                    f"[SKIPPED #{position}] "
-                    f"{type(exc).__name__}: {exc}"
-                )
-
-                print(
-                    f"    URL: {safe_url}"
+                    f"[SKIPPED #{index}] "
+                    f"{type(exc).__name__}: "
+                    f"{str(exc)[:160]}"
                 )
 
         if (
-            position % PROGRESS_INTERVAL
-            == 0
-            or position == total_rows
+            index % PROGRESS_INTERVAL == 0
+            or index == total
         ):
-
-            elapsed = (
-                time.perf_counter()
-                - started
+            elapsed = max(
+                time.perf_counter() - started,
+                0.001
             )
 
-            rate = (
-                position / elapsed
-                if elapsed > 0
-                else 0
-            )
+            rate = index / elapsed
 
-            remaining = (
-                total_rows
-                - position
-            )
-
-            eta_seconds = (
-                remaining / rate
+            eta = (
+                (total - index) / rate
                 if rate > 0
                 else 0
             )
 
             print(
-                f"Processed {position}/{total_rows} | "
-                f"Valid: {len(feature_rows)} | "
-                f"Skipped: {skipped_count} | "
-                f"Rate: {rate:.1f} URLs/s | "
-                f"ETA: {eta_seconds / 60:.1f} min"
+                f"Processed {index}/{total} | "
+                f"Valid {len(rows)} | "
+                f"Skipped {skipped} | "
+                f"{rate:.1f} URLs/s | "
+                f"ETA {eta / 60:.1f} min"
             )
 
-    if not feature_rows:
-
+    if not rows:
         raise RuntimeError(
-            "No valid training samples were generated. "
-            "Check the [SKIPPED] errors printed above."
+            "No valid feature rows generated."
         )
 
     X = pd.DataFrame(
-        feature_rows,
+        rows,
         columns=FEATURES,
-        dtype=float
+        dtype=np.float64
     )
 
     y = pd.Series(
         labels,
         name="phishing_label",
-        dtype=int
-    )
-
-    if X.isnull().any().any():
-
-        raise RuntimeError(
-            "Training features contain missing values."
-        )
-
-    values = X.to_numpy(
-        dtype=float
+        dtype=np.int64
     )
 
     if not np.isfinite(
-        values
+        X.to_numpy()
     ).all():
-
         raise RuntimeError(
-            "Training features contain NaN or infinite values."
+            "Feature matrix contains invalid values."
         )
 
-    unique_labels = sorted(
-        y.unique().tolist()
-    )
-
-    if unique_labels != [
-        0,
-        1
-    ]:
-
+    if sorted(y.unique().tolist()) != [0, 1]:
         raise RuntimeError(
-            "Training data must contain both legitimate "
-            "and phishing samples. "
-            f"Found labels: {unique_labels}"
+            "Feature extraction removed one of the classes."
         )
+
+    X.attrs["host_groups"] = groups
+
+    return X, y, skipped
+
+
+# ============================================================
+# TRAIN / TEST SPLIT
+# ============================================================
+
+def split_dataset(X, y):
+    """
+    Default: stratified random split.
+
+    Optional: hostname-grouped split to reduce
+    host-level train/test overlap.
+
+    Grouped splitting may produce unequal class
+    proportions; both classes are validated.
+    """
+
+    indices = np.arange(len(X))
+
+    if ENABLE_GROUP_SPLIT:
+        groups = X.attrs.get(
+            "host_groups"
+        )
+
+        if not groups or len(groups) != len(X):
+            raise RuntimeError(
+                "Host groups are unavailable."
+            )
+
+        splitter = GroupShuffleSplit(
+            n_splits=1,
+            test_size=TEST_SIZE,
+            random_state=RANDOM_STATE
+        )
+
+        train_idx, test_idx = next(
+            splitter.split(
+                X,
+                y,
+                groups=groups
+            )
+        )
+
+        strategy = "hostname_grouped"
+
+        train_hosts = {
+            groups[i]
+            for i in train_idx
+        }
+
+        test_hosts = {
+            groups[i]
+            for i in test_idx
+        }
+
+        if train_hosts.intersection(test_hosts):
+            raise RuntimeError(
+                "Host leakage detected."
+            )
+
+    else:
+        train_idx, test_idx = train_test_split(
+            indices,
+            test_size=TEST_SIZE,
+            random_state=RANDOM_STATE,
+            stratify=y
+        )
+
+        strategy = "stratified_random"
+
+    X_train = X.iloc[
+        train_idx
+    ].copy()
+
+    X_test = X.iloc[
+        test_idx
+    ].copy()
+
+    y_train = y.iloc[
+        train_idx
+    ].copy()
+
+    y_test = y.iloc[
+        test_idx
+    ].copy()
+
+    if (
+        y_train.nunique() != 2
+        or y_test.nunique() != 2
+    ):
+        raise RuntimeError(
+            "Train/test split must contain both classes."
+        )
+
+    metadata = {
+        "strategy": strategy,
+        "test_size_requested": TEST_SIZE,
+        "training_samples": len(X_train),
+        "testing_samples": len(X_test),
+        "training_class_distribution": {
+            str(k): int(v)
+            for k, v in y_train.value_counts().items()
+        },
+        "testing_class_distribution": {
+            str(k): int(v)
+            for k, v in y_test.value_counts().items()
+        }
+    }
 
     return (
-        X,
-        y,
-        skipped_count
+        X_train,
+        X_test,
+        y_train,
+        y_test,
+        metadata
     )
 
 
 # ============================================================
-# TRAIN RANDOM FOREST
+# RANDOM FOREST
 # ============================================================
+
+def _base_estimator():
+    return RandomForestClassifier(
+        n_estimators=N_ESTIMATORS,
+        max_depth=MAX_DEPTH,
+        min_samples_split=MIN_SAMPLES_SPLIT,
+        min_samples_leaf=MIN_SAMPLES_LEAF,
+        class_weight="balanced",
+        random_state=RANDOM_STATE,
+        n_jobs=-1
+    )
+
 
 def train_random_forest(
     X_train,
     y_train
 ):
-
-    model = RandomForestClassifier(
-
-        n_estimators=
-            N_ESTIMATORS,
-
-        max_depth=
-            MAX_DEPTH,
-
-        min_samples_split=
-            MIN_SAMPLES_SPLIT,
-
-        min_samples_leaf=
-            MIN_SAMPLES_LEAF,
-
-        class_weight=
-            "balanced",
-
-        random_state=
-            RANDOM_STATE,
-
-        n_jobs=
-            -1
-    )
-
-    print(
-        "Training RandomForestClassifier..."
-    )
-
     started = time.perf_counter()
 
-    model.fit(
-        X_train,
-        y_train
-    )
+    model = _base_estimator()
+
+    if ENABLE_TUNING:
+        print(
+            "Running randomized hyperparameter search..."
+        )
+
+        search_space = {
+            "n_estimators": [
+                200, 300, 400, 500
+            ],
+            "max_depth": [
+                10, 16, 24, None
+            ],
+            "min_samples_split": [
+                2, 4, 8, 12
+            ],
+            "min_samples_leaf": [
+                1, 2, 4
+            ],
+            "max_features": [
+                "sqrt", "log2", 0.75
+            ],
+            "class_weight": [
+                "balanced",
+                "balanced_subsample"
+            ]
+        }
+
+        search = RandomizedSearchCV(
+            estimator=model,
+            param_distributions=search_space,
+            n_iter=SEARCH_ITERATIONS,
+            scoring="f1",
+            cv=StratifiedKFold(
+                n_splits=CV_FOLDS,
+                shuffle=True,
+                random_state=RANDOM_STATE
+            ),
+            random_state=RANDOM_STATE,
+            n_jobs=1,
+            verbose=1,
+            refit=True,
+            error_score="raise"
+        )
+
+        search.fit(
+            X_train,
+            y_train
+        )
+
+        model = search.best_estimator_
+
+        print(
+            "Best parameters:",
+            search.best_params_
+        )
+
+    else:
+        model.fit(
+            X_train,
+            y_train
+        )
 
     elapsed = (
-        time.perf_counter()
-        - started
+        time.perf_counter() - started
     )
 
     print(
-        f"[OK] Model training completed in "
+        f"[OK] Training completed in "
         f"{elapsed:.2f} seconds."
     )
 
@@ -801,7 +1116,151 @@ def train_random_forest(
 
 
 # ============================================================
-# EVALUATE MODEL
+# OPTIONAL CROSS-VALIDATION
+# ============================================================
+
+def run_cross_validation(
+    X_train,
+    y_train
+):
+    if not ENABLE_CV:
+        return {
+            "enabled": False,
+            "results": None
+        }
+
+    print(
+        "Running training-set cross-validation..."
+    )
+
+    cv = StratifiedKFold(
+        n_splits=CV_FOLDS,
+        shuffle=True,
+        random_state=RANDOM_STATE
+    )
+
+    scores = cross_validate(
+        _base_estimator(),
+        X_train,
+        y_train,
+        cv=cv,
+        scoring={
+            "accuracy": "accuracy",
+            "precision": "precision",
+            "recall": "recall",
+            "f1": "f1",
+            "roc_auc": "roc_auc"
+        },
+        n_jobs=1,
+        error_score="raise"
+    )
+
+    results = {}
+
+    for name, values in scores.items():
+        if not name.startswith("test_"):
+            continue
+
+        metric_name = name.replace(
+            "test_", ""
+        )
+
+        results[metric_name] = {
+            "mean": round(
+                float(np.mean(values)),
+                6
+            ),
+            "std": round(
+                float(np.std(values)),
+                6
+            ),
+            "fold_scores": [
+                round(float(v), 6)
+                for v in values
+            ]
+        }
+
+    return {
+        "enabled": True,
+        "folds": CV_FOLDS,
+        "results": results
+    }
+
+
+# ============================================================
+# THRESHOLD ANALYSIS
+# ============================================================
+
+def analyze_thresholds(
+    y_true,
+    phishing_probabilities
+):
+    """
+    Diagnostic threshold comparison on held-out test data.
+
+    This does NOT change the saved model threshold.
+    Selecting a production threshold requires a
+    separate validation/calibration set.
+    """
+
+    results = []
+
+    for threshold in [
+        0.30,
+        0.40,
+        0.50,
+        0.60,
+        0.70
+    ]:
+        predicted = (
+            phishing_probabilities >= threshold
+        ).astype(int)
+
+        results.append({
+            "threshold": threshold,
+            "precision": round(
+                float(
+                    precision_score(
+                        y_true,
+                        predicted,
+                        zero_division=0
+                    )
+                ),
+                6
+            ),
+            "recall": round(
+                float(
+                    recall_score(
+                        y_true,
+                        predicted,
+                        zero_division=0
+                    )
+                ),
+                6
+            ),
+            "f1": round(
+                float(
+                    f1_score(
+                        y_true,
+                        predicted,
+                        zero_division=0
+                    )
+                ),
+                6
+            )
+        })
+
+    return {
+        "selected_threshold": DEFAULT_THRESHOLD,
+        "selection_method": (
+            "Fixed default threshold; not tuned on test set"
+        ),
+        "diagnostics": results
+    }
+
+
+# ============================================================
+# MODEL EVALUATION
 # ============================================================
 
 def evaluate_model(
@@ -809,7 +1268,6 @@ def evaluate_model(
     X_test,
     y_test
 ):
-
     predictions = model.predict(
         X_test
     )
@@ -818,143 +1276,329 @@ def evaluate_model(
         X_test
     )
 
-    accuracy = accuracy_score(
-        y_test,
-        predictions
-    )
-
-    precision = precision_score(
-        y_test,
-        predictions,
-        pos_label=1,
-        zero_division=0
-    )
-
-    recall = recall_score(
-        y_test,
-        predictions,
-        pos_label=1,
-        zero_division=0
-    )
-
-    f1 = f1_score(
-        y_test,
-        predictions,
-        pos_label=1,
-        zero_division=0
-    )
-
-    matrix = confusion_matrix(
-        y_test,
-        predictions,
-        labels=[
-            0,
-            1
-        ]
-    ).tolist()
-
-    phishing_index = None
-
     classes = list(
         model.classes_
     )
 
-    if 1 in classes:
-
-        phishing_index = classes.index(
-            1
+    if 1 not in classes:
+        raise RuntimeError(
+            "Model does not contain phishing class 1."
         )
 
-    average_phishing_probability = None
+    phishing_index = classes.index(1)
 
-    if phishing_index is not None:
+    phishing_probabilities = probabilities[
+        :,
+        phishing_index
+    ]
 
-        average_phishing_probability = float(
-            probabilities[
-                :,
-                phishing_index
-            ].mean()
-        )
+    matrix = confusion_matrix(
+        y_test,
+        predictions,
+        labels=[0, 1]
+    )
 
-    return {
-        "accuracy":
-            round(
-                float(accuracy),
-                6
-            ),
+    tn, fp, fn, tp = (
+        int(v)
+        for v in matrix.ravel()
+    )
 
-        "precision":
-            round(
-                float(precision),
-                6
-            ),
-
-        "recall":
-            round(
-                float(recall),
-                6
-            ),
-
-        "f1_score":
-            round(
-                float(f1),
-                6
-            ),
-
-        "confusion_matrix":
-            matrix,
-
-        "average_test_phishing_probability":
-            (
-                round(
-                    average_phishing_probability,
-                    6
+    metrics = {
+        "accuracy": round(
+            float(
+                accuracy_score(
+                    y_test,
+                    predictions
                 )
-                if average_phishing_probability
-                is not None
-                else None
-            )
+            ),
+            6
+        ),
+        "precision": round(
+            float(
+                precision_score(
+                    y_test,
+                    predictions,
+                    zero_division=0
+                )
+            ),
+            6
+        ),
+        "recall": round(
+            float(
+                recall_score(
+                    y_test,
+                    predictions,
+                    zero_division=0
+                )
+            ),
+            6
+        ),
+        "f1_score": round(
+            float(
+                f1_score(
+                    y_test,
+                    predictions,
+                    zero_division=0
+                )
+            ),
+            6
+        ),
+        "balanced_accuracy": round(
+            float(
+                balanced_accuracy_score(
+                    y_test,
+                    predictions
+                )
+            ),
+            6
+        ),
+        "matthews_corrcoef": round(
+            float(
+                matthews_corrcoef(
+                    y_test,
+                    predictions
+                )
+            ),
+            6
+        ),
+        "roc_auc": round(
+            float(
+                roc_auc_score(
+                    y_test,
+                    phishing_probabilities
+                )
+            ),
+            6
+        ),
+        "pr_auc": round(
+            float(
+                average_precision_score(
+                    y_test,
+                    phishing_probabilities
+                )
+            ),
+            6
+        ),
+        "confusion_matrix": matrix.tolist(),
+        "true_negative": tn,
+        "false_positive": fp,
+        "false_negative": fn,
+        "true_positive": tp,
+        "false_positive_rate": round(
+            fp / (fp + tn)
+            if fp + tn
+            else 0.0,
+            6
+        ),
+        "false_negative_rate": round(
+            fn / (fn + tp)
+            if fn + tp
+            else 0.0,
+            6
+        ),
+        "specificity": round(
+            tn / (tn + fp)
+            if tn + fp
+            else 0.0,
+            6
+        ),
+        "average_test_phishing_probability": round(
+            float(
+                np.mean(
+                    phishing_probabilities
+                )
+            ),
+            6
+        ),
+        "classification_report": classification_report(
+            y_test,
+            predictions,
+            labels=[0, 1],
+            target_names=[
+                "Legitimate",
+                "Phishing"
+            ],
+            output_dict=True,
+            zero_division=0
+        ),
+        "threshold_analysis": analyze_thresholds(
+            y_test,
+            phishing_probabilities
+        )
     }
+
+    return metrics
 
 
 # ============================================================
 # FEATURE IMPORTANCE
 # ============================================================
 
-def get_feature_importance(
-    model
-):
+def get_feature_importance(model):
+    result = []
 
-    importance = []
-
-    for feature, score in zip(
+    for feature, importance in zip(
         FEATURES,
         model.feature_importances_
     ):
-
-        importance.append({
-            "feature":
-                feature,
-
-            "importance":
-                round(
-                    float(score),
-                    6
-                )
+        result.append({
+            "feature": feature,
+            "importance": round(
+                float(importance),
+                6
+            )
         })
 
-    importance.sort(
-        key=lambda item: item[
-            "importance"
-        ],
+    return sorted(
+        result,
+        key=lambda item: item["importance"],
         reverse=True
     )
 
-    return importance
+
+def get_permutation_importance(
+    model,
+    X_test,
+    y_test
+):
+    if not ENABLE_PERMUTATION:
+        return {
+            "enabled": False,
+            "results": []
+        }
+
+    # Limit computation on large datasets.
+    sample_size = min(
+        len(X_test),
+        3000
+    )
+
+    sample = X_test.sample(
+        n=sample_size,
+        random_state=RANDOM_STATE
+    )
+
+    labels = y_test.loc[
+        sample.index
+    ]
+
+    result = permutation_importance(
+        model,
+        sample,
+        labels,
+        n_repeats=3,
+        random_state=RANDOM_STATE,
+        scoring="f1",
+        n_jobs=1
+    )
+
+    importance = []
+
+    for index, feature in enumerate(FEATURES):
+        importance.append({
+            "feature": feature,
+            "importance_mean": round(
+                float(
+                    result.importances_mean[index]
+                ),
+                6
+            ),
+            "importance_std": round(
+                float(
+                    result.importances_std[index]
+                ),
+                6
+            )
+        })
+
+    importance.sort(
+        key=lambda item: item["importance_mean"],
+        reverse=True
+    )
+
+    return {
+        "enabled": True,
+        "evaluation_samples": sample_size,
+        "results": importance
+    }
 
 
 # ============================================================
-# SAVE TRAINED MODEL
+# MODEL METADATA
+# ============================================================
+
+def build_metadata(
+    model,
+    training_rows,
+    testing_rows,
+    valid_rows,
+    skipped_rows,
+    dataset_stats,
+    split_metadata
+):
+    return {
+        "engine": "CyberLab AI ML Training",
+        "training_engine_version": VERSION,
+        "model_name": "RandomForestClassifier",
+        "project": (
+            "AI-Powered Cybersecurity Simulator "
+            "with OSINT-Based Phishing Detection"
+        ),
+        "dataset": DATASET_PATH.name,
+        "dataset_sha256": _sha256_file(
+            DATASET_PATH
+        ),
+        "trained_at": _utc_now(),
+        "python_version": platform.python_version(),
+        "sklearn_version": sklearn_version,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
+        "feature_count": len(FEATURES),
+        "training_samples": int(training_rows),
+        "testing_samples": int(testing_rows),
+        "valid_dataset_rows": int(valid_rows),
+        "skipped_dataset_rows": int(skipped_rows),
+        "label_mapping": {
+            "0": "Legitimate",
+            "1": "Phishing"
+        },
+        "original_dataset_label_mapping": {
+            "0": "Phishing",
+            "1": "Legitimate"
+        },
+        "random_state": RANDOM_STATE,
+        "prediction_threshold": DEFAULT_THRESHOLD,
+        "dataset_quality": dataset_stats,
+        "split": split_metadata,
+        "hyperparameters": model.get_params(),
+        "feature_extraction": (
+            "backend.url_analyzer.extract_features"
+        ),
+        "training_data_source": "Real PhiUSIIL URLs",
+        "synthetic_samples_used": False,
+        "limitations": [
+            (
+                "Random Forest probabilities are not "
+                "guaranteed to be calibrated."
+            ),
+            (
+                "Evaluation on one dataset does not "
+                "establish real-world deployment accuracy."
+            ),
+            (
+                "URLs from related domains may share "
+                "patterns even after exact URL deduplication."
+            ),
+            (
+                "The model uses lexical URL features, "
+                "not live website-content inspection."
+            )
+        ]
+    }
+
+
+# ============================================================
+# SAVE MODEL
 # ============================================================
 
 def save_model(
@@ -963,174 +1607,77 @@ def save_model(
     training_rows,
     testing_rows,
     valid_rows,
-    skipped_rows
+    skipped_rows,
+    dataset_stats=None,
+    split_metadata=None,
+    permutation_data=None,
+    cv_data=None
 ):
-
     MODEL_DIR.mkdir(
         parents=True,
         exist_ok=True
     )
 
-    trained_at = _utc_now()
+    metadata = build_metadata(
+        model=model,
+        training_rows=training_rows,
+        testing_rows=testing_rows,
+        valid_rows=valid_rows,
+        skipped_rows=skipped_rows,
+        dataset_stats=dataset_stats or {},
+        split_metadata=split_metadata or {}
+    )
 
-    # --------------------------------------------------------
-    # IMPORTANT MODEL FORMAT
-    #
-    # ml_predictor.py expects a dictionary containing:
-    #
-    #     saved["model"]
-    #     saved["features"]
-    #
-    # --------------------------------------------------------
-
+    # Keep the existing ml_predictor.py contract.
     model_package = {
-
-        "model":
-            model,
-
-        "features":
-            list(
-                FEATURES
-            ),
-
-        "metadata": {
-
-            "model_name":
-                "RandomForestClassifier",
-
-            "project":
-                (
-                    "AI-Powered Cybersecurity Simulator "
-                    "with OSINT-Based Phishing Detection"
-                ),
-
-            "dataset":
-                DATASET_PATH.name,
-
-            "trained_at":
-                trained_at,
-
-            "sklearn_version":
-                sklearn_version,
-
-            "python_version":
-                sys.version.split()[0],
-
-            "feature_count":
-                len(
-                    FEATURES
-                ),
-
-            "training_samples":
-                int(
-                    training_rows
-                ),
-
-            "testing_samples":
-                int(
-                    testing_rows
-                ),
-
-            "valid_dataset_rows":
-                int(
-                    valid_rows
-                ),
-
-            "skipped_dataset_rows":
-                int(
-                    skipped_rows
-                ),
-
-            "label_mapping": {
-                "0":
-                    "Legitimate",
-
-                "1":
-                    "Phishing"
-            },
-
-            "random_state":
-                RANDOM_STATE
-        }
+        "model": model,
+        "features": list(FEATURES),
+        "metadata": metadata
     }
 
-    joblib.dump(
+    _atomic_joblib_dump(
         model_package,
         MODEL_PATH
     )
 
     metrics_output = {
-
-        "model":
-            "RandomForestClassifier",
-
-        "dataset":
-            DATASET_PATH.name,
-
-        "trained_at":
-            trained_at,
-
-        "sklearn_version":
-            sklearn_version,
-
-        "feature_count":
-            len(
-                FEATURES
-            ),
-
-        "features":
-            list(
-                FEATURES
-            ),
-
-        "training_samples":
-            int(
-                training_rows
-            ),
-
-        "testing_samples":
-            int(
-                testing_rows
-            ),
-
-        "valid_dataset_rows":
-            int(
-                valid_rows
-            ),
-
-        "skipped_dataset_rows":
-            int(
-                skipped_rows
-            ),
-
-        "label_mapping": {
-            "0":
-                "Legitimate",
-
-            "1":
-                "Phishing"
+        "model": "RandomForestClassifier",
+        "dataset": DATASET_PATH.name,
+        "trained_at": metadata["trained_at"],
+        "sklearn_version": sklearn_version,
+        "feature_count": len(FEATURES),
+        "features": list(FEATURES),
+        "training_samples": int(training_rows),
+        "testing_samples": int(testing_rows),
+        "valid_dataset_rows": int(valid_rows),
+        "skipped_dataset_rows": int(skipped_rows),
+        "label_mapping": metadata["label_mapping"],
+        "metrics": metrics,
+        "feature_importance": get_feature_importance(
+            model
+        ),
+        "permutation_importance": permutation_data or {
+            "enabled": False,
+            "results": []
         },
-
-        "metrics":
-            metrics,
-
-        "feature_importance":
-            get_feature_importance(
-                model
-            )
+        "cross_validation": cv_data or {
+            "enabled": False,
+            "results": None
+        },
+        "dataset_quality": dataset_stats or {},
+        "split": split_metadata or {},
+        "metadata": metadata,
+        "model_artifact_sha256": _sha256_file(
+            MODEL_PATH
+        )
     }
 
-    with open(
-        METRICS_PATH,
-        "w",
-        encoding="utf-8"
-    ) as file:
+    _atomic_json_dump(
+        metrics_output,
+        METRICS_PATH
+    )
 
-        json.dump(
-            metrics_output,
-            file,
-            indent=4
-        )
+    return metrics_output
 
 
 # ============================================================
@@ -1138,111 +1685,113 @@ def save_model(
 # ============================================================
 
 def verify_saved_model():
-
-    if not MODEL_PATH.exists():
-
+    if not MODEL_PATH.is_file():
         raise RuntimeError(
-            "Model file was not created."
+            "Model artifact was not created."
         )
 
-    saved = joblib.load(
+    # joblib uses pickle internally.
+    # Only load artifacts created by this trusted
+    # training process, never untrusted uploads.
+    package = joblib.load(
         MODEL_PATH
     )
 
-    if not isinstance(
-        saved,
-        dict
-    ):
-
+    if not isinstance(package, dict):
         raise RuntimeError(
-            "Saved model verification failed: "
-            "model package is not a dictionary."
+            "Model package is invalid."
         )
 
-    if "model" not in saved:
-
+    if "model" not in package:
         raise RuntimeError(
-            "Saved model verification failed: "
-            "'model' key is missing."
+            "Missing model key."
         )
 
-    if "features" not in saved:
-
+    if "features" not in package:
         raise RuntimeError(
-            "Saved model verification failed: "
-            "'features' key is missing."
+            "Missing features key."
         )
 
-    saved_features = saved[
-        "features"
-    ]
-
-    if list(
-        saved_features
-    ) != list(
-        FEATURES
-    ):
-
+    if list(package["features"]) != FEATURES:
         raise RuntimeError(
-            "Saved model feature list does not match "
-            "the training feature list."
+            "Saved feature schema mismatch."
         )
 
-    model = saved[
-        "model"
-    ]
+    model = package["model"]
 
-    if not hasattr(
-        model,
-        "predict"
-    ):
-
+    if not hasattr(model, "predict"):
         raise RuntimeError(
-            "Saved object is not a valid trained estimator."
+            "Saved estimator cannot predict."
         )
 
-    if not hasattr(
-        model,
-        "predict_proba"
-    ):
-
+    if not hasattr(model, "predict_proba"):
         raise RuntimeError(
-            "Saved model does not support predict_proba()."
+            "Saved estimator lacks predict_proba."
+        )
+
+    if list(model.classes_) != [0, 1]:
+        raise RuntimeError(
+            "Saved model class mapping is incorrect."
+        )
+
+    sample = pd.DataFrame(
+        [build_feature_row(
+            "https://example.com/account/test?id=123"
+        )],
+        columns=FEATURES
+    )
+
+    probabilities = model.predict_proba(
+        sample
+    )
+
+    if probabilities.shape != (1, 2):
+        raise RuntimeError(
+            "Saved model probability output is invalid."
+        )
+
+    if not np.isfinite(probabilities).all():
+        raise RuntimeError(
+            "Saved model produced invalid probabilities."
         )
 
     print(
-        "[OK] Saved model package verified."
+        "[OK] Saved model verified successfully."
     )
+
+    return True
 
 
 # ============================================================
-# MAIN TRAINING PIPELINE
+# COMPLETE TRAINING PIPELINE
 # ============================================================
 
 def train():
-
-    overall_started = (
-        time.perf_counter()
-    )
+    started = time.perf_counter()
 
     _section(
-        "PHISHING MODEL TRAINING"
+        "CYBERLAB AI - ADVANCED PHISHING MODEL TRAINING"
     )
 
-    print(
-        f"Python: {sys.version.split()[0]}"
-    )
+    print(f"Python: {sys.version.split()[0]}")
+    print(f"Scikit-learn: {sklearn_version}")
+    print(f"Feature count: {len(FEATURES)}")
 
     print(
-        f"Scikit-learn: {sklearn_version}"
+        "Cross-validation:",
+        ENABLE_CV
     )
-
     print(
-        f"Expected features: {len(FEATURES)}"
+        "Hyperparameter tuning:",
+        ENABLE_TUNING
+    )
+    print(
+        "Grouped split:",
+        ENABLE_GROUP_SPLIT
     )
 
     # --------------------------------------------------------
-    # 1. VERIFY FEATURE SCHEMA
+    # STEP 1: FEATURE SCHEMA
     # --------------------------------------------------------
 
     _section(
@@ -1252,113 +1801,105 @@ def train():
     verify_feature_schema()
 
     # --------------------------------------------------------
-    # 2. LOAD REAL DATASET
+    # STEP 2: LOAD DATASET
     # --------------------------------------------------------
 
     _section(
-        "2. LOAD REAL PHIUSIIL DATASET"
+        "2. LOAD PHIUSIIL DATASET"
     )
 
-    (
-        dataframe,
-        url_column,
-        label_column
-    ) = load_dataset()
+    dataframe, url_column, label_column = (
+        load_dataset()
+    )
 
     # --------------------------------------------------------
-    # 3. EXTRACT FEATURES
+    # STEP 3: DATA QUALITY
     # --------------------------------------------------------
 
     _section(
-        "3. EXTRACT REAL URL FEATURES"
+        "3. DATASET QUALITY AND DEDUPLICATION"
     )
 
-    (
-        X,
-        y,
-        skipped_count
-    ) = build_training_data(
+    clean, dataset_stats = prepare_dataset(
         dataframe,
         url_column,
         label_column
     )
 
-    legitimate_count = int(
-        (
-            y == 0
-        ).sum()
-    )
-
-    phishing_count = int(
-        (
-            y == 1
-        ).sum()
-    )
-
-    print()
-
     print(
-        f"Valid samples     : {len(X)}"
-    )
-
-    print(
-        f"Skipped samples   : {skipped_count}"
-    )
-
-    print(
-        f"Legitimate samples: {legitimate_count}"
-    )
-
-    print(
-        f"Phishing samples  : {phishing_count}"
-    )
-
-    print(
-        f"Feature count     : {X.shape[1]}"
+        json.dumps(
+            dataset_stats,
+            indent=2
+        )
     )
 
     # --------------------------------------------------------
-    # 4. TRAIN / TEST SPLIT
+    # STEP 4: FEATURE EXTRACTION
     # --------------------------------------------------------
 
     _section(
-        "4. TRAIN / TEST SPLIT"
+        "4. EXTRACT URL FEATURES"
+    )
+
+    X, y, skipped_count = build_training_data(
+        clean
+    )
+
+    print(
+        f"Valid feature rows: {len(X)}"
+    )
+
+    print(
+        f"Skipped feature rows: {skipped_count}"
+    )
+
+    print(
+        "Class distribution:",
+        y.value_counts().to_dict()
+    )
+
+    # --------------------------------------------------------
+    # STEP 5: SPLIT
+    # --------------------------------------------------------
+
+    _section(
+        "5. TRAIN / TEST SPLIT"
     )
 
     (
         X_train,
         X_test,
         y_train,
-        y_test
-    ) = train_test_split(
-
-        X,
-        y,
-
-        test_size=
-            TEST_SIZE,
-
-        random_state=
-            RANDOM_STATE,
-
-        stratify=
-            y
-    )
+        y_test,
+        split_metadata
+    ) = split_dataset(X, y)
 
     print(
-        f"Training samples: {len(X_train)}"
-    )
-
-    print(
-        f"Testing samples : {len(X_test)}"
+        json.dumps(
+            split_metadata,
+            indent=2
+        )
     )
 
     # --------------------------------------------------------
-    # 5. TRAIN MODEL
+    # STEP 6: CROSS-VALIDATION
     # --------------------------------------------------------
 
     _section(
-        "5. TRAIN RANDOM FOREST"
+        "6. OPTIONAL CROSS-VALIDATION"
+    )
+
+    cv_data = run_cross_validation(
+        X_train,
+        y_train
+    )
+
+    # --------------------------------------------------------
+    # STEP 7: MODEL TRAINING
+    # --------------------------------------------------------
+
+    _section(
+        "7. TRAIN RANDOM FOREST"
     )
 
     model = train_random_forest(
@@ -1367,11 +1908,11 @@ def train():
     )
 
     # --------------------------------------------------------
-    # 6. EVALUATE MODEL
+    # STEP 8: EVALUATION
     # --------------------------------------------------------
 
     _section(
-        "6. MODEL EVALUATION"
+        "8. MODEL EVALUATION"
     )
 
     metrics = evaluate_model(
@@ -1380,107 +1921,93 @@ def train():
         y_test
     )
 
+    for key in [
+        "accuracy",
+        "precision",
+        "recall",
+        "f1_score",
+        "balanced_accuracy",
+        "matthews_corrcoef",
+        "roc_auc",
+        "pr_auc",
+        "false_positive_rate",
+        "false_negative_rate"
+    ]:
+        print(
+            f"{key:<28}: {metrics[key]:.6f}"
+        )
+
     print(
-        f"Accuracy : {metrics['accuracy']:.4f}"
+        "\nConfusion Matrix [[TN, FP], [FN, TP]]:"
     )
 
     print(
-        f"Precision: {metrics['precision']:.4f}"
-    )
-
-    print(
-        f"Recall   : {metrics['recall']:.4f}"
-    )
-
-    print(
-        f"F1 Score : {metrics['f1_score']:.4f}"
-    )
-
-    print(
-        "Confusion Matrix "
-        "[[TN, FP], [FN, TP]]:"
-    )
-
-    print(
-        metrics[
-            "confusion_matrix"
-        ]
+        metrics["confusion_matrix"]
     )
 
     # --------------------------------------------------------
-    # 7. FEATURE IMPORTANCE
+    # STEP 9: EXPLAINABILITY
     # --------------------------------------------------------
 
     _section(
-        "7. TOP MODEL FEATURES"
+        "9. FEATURE IMPORTANCE"
     )
 
     importance = get_feature_importance(
         model
     )
 
-    for position, item in enumerate(
-        importance[:10],
+    for index, item in enumerate(
+        importance[:15],
         start=1
     ):
-
         print(
-            f"{position:2}. "
-            f"{item['feature']:<30} "
+            f"{index:2}. "
+            f"{item['feature']:<32} "
             f"{item['importance']:.6f}"
         )
 
-    # --------------------------------------------------------
-    # 8. SAVE MODEL
-    # --------------------------------------------------------
-
-    _section(
-        "8. SAVE TRAINED MODEL"
-    )
-
-    save_model(
-
-        model=
-            model,
-
-        metrics=
-            metrics,
-
-        training_rows=
-            len(
-                X_train
-            ),
-
-        testing_rows=
-            len(
-                X_test
-            ),
-
-        valid_rows=
-            len(
-                X
-            ),
-
-        skipped_rows=
-            skipped_count
-    )
-
-    print(
-        f"Model saved:\n{MODEL_PATH}"
-    )
-
-    print()
-
-    print(
-        f"Metrics saved:\n{METRICS_PATH}"
+    permutation_data = get_permutation_importance(
+        model,
+        X_test,
+        y_test
     )
 
     # --------------------------------------------------------
-    # 9. VERIFY MODEL PACKAGE
+    # STEP 10: SAVE
     # --------------------------------------------------------
 
     _section(
-        "9. VERIFY SAVED MODEL"
+        "10. SAVE MODEL AND METRICS"
+    )
+
+    metrics_output = save_model(
+        model=model,
+        metrics=metrics,
+        training_rows=len(X_train),
+        testing_rows=len(X_test),
+        valid_rows=len(X),
+        skipped_rows=skipped_count,
+        dataset_stats=dataset_stats,
+        split_metadata=split_metadata,
+        permutation_data=permutation_data,
+        cv_data=cv_data
+    )
+
+    print(
+        f"Model saved: {MODEL_PATH}"
+    )
+
+    print(
+        f"Metrics saved: {METRICS_PATH}"
+    )
+
+    # --------------------------------------------------------
+    # STEP 11: VERIFY
+    # --------------------------------------------------------
+
+    _section(
+        "11. VERIFY SAVED MODEL"
     )
 
     verify_saved_model()
@@ -1489,9 +2016,8 @@ def train():
     # COMPLETE
     # --------------------------------------------------------
 
-    total_seconds = (
-        time.perf_counter()
-        - overall_started
+    elapsed = (
+        time.perf_counter() - started
     )
 
     _section(
@@ -1499,25 +2025,22 @@ def train():
     )
 
     print(
-        f"Accuracy : {metrics['accuracy']:.4f}"
+        f"Accuracy : {metrics['accuracy']:.6f}"
     )
-
     print(
-        f"Precision: {metrics['precision']:.4f}"
+        f"Precision: {metrics['precision']:.6f}"
     )
-
     print(
-        f"Recall   : {metrics['recall']:.4f}"
+        f"Recall   : {metrics['recall']:.6f}"
     )
-
     print(
-        f"F1 Score : {metrics['f1_score']:.4f}"
+        f"F1 Score : {metrics['f1_score']:.6f}"
     )
-
-    print()
-
     print(
-        f"Features : {len(FEATURES)}"
+        f"ROC-AUC  : {metrics['roc_auc']:.6f}"
+    )
+    print(
+        f"PR-AUC   : {metrics['pr_auc']:.6f}"
     )
 
     print(
@@ -1525,56 +2048,70 @@ def train():
     )
 
     print(
-        f"Skipped   : {skipped_count}"
+        f"Features: {len(FEATURES)}"
     )
 
     print(
-        f"Total time: {total_seconds / 60:.2f} minutes"
+        f"Total time: {elapsed / 60:.2f} minutes"
     )
-
-    print()
 
     print(
-        "[SUCCESS] phishing_model.joblib is ready "
-        "for ml_predictor.py."
+        "[SUCCESS] phishing_model.joblib "
+        "is ready for ml_predictor.py"
     )
+
+    return metrics_output
 
 
 # ============================================================
-# RUN TRAINING
+# CAPABILITIES
+# ============================================================
+
+def capabilities():
+    return {
+        "engine": "CyberLab AI ML Training",
+        "version": VERSION,
+        "dataset": DATASET_PATH.name,
+        "model": "RandomForestClassifier",
+        "feature_count": len(FEATURES),
+        "features": list(FEATURES),
+        "training_enabled": True,
+        "cross_validation_enabled": ENABLE_CV,
+        "hyperparameter_tuning_enabled": ENABLE_TUNING,
+        "grouped_split_enabled": ENABLE_GROUP_SPLIT,
+        "permutation_importance_enabled":
+            ENABLE_PERMUTATION,
+        "output_model": str(MODEL_PATH),
+        "output_metrics": str(METRICS_PATH),
+        "label_mapping": {
+            "0": "Legitimate",
+            "1": "Phishing"
+        },
+        "real_dataset_required": True,
+        "synthetic_data_generation": False
+    }
+
+
+# ============================================================
+# ENTRY POINT
 # ============================================================
 
 if __name__ == "__main__":
-
     try:
-
         train()
 
     except KeyboardInterrupt:
-
-        print()
         print(
-            "[STOPPED] Training cancelled by user."
+            "\n[STOPPED] Training cancelled."
         )
-
-        raise SystemExit(
-            130
-        )
+        raise SystemExit(130)
 
     except Exception as exc:
-
         print()
-
         _line()
-
-        print(
-            "MODEL TRAINING FAILED"
-        )
-
+        print("MODEL TRAINING FAILED")
         _line()
-
         print(
             f"{type(exc).__name__}: {exc}"
         )
-
         raise
