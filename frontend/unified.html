@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="CyberLab AI — cybersecurity detection, investigation, simulation and learning in one workspace.">
+  <title>CyberLab AI | Security Workspace</title>
+  <link rel="stylesheet" href="/static/unified.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/unified.js" defer></script>
+</head>
+<body class="platform-theme">
+  <div class="app-shell">
+    <button class="sidebar-scrim" id="sidebarScrim" type="button" aria-label="Close navigation"></button>
+    <aside class="sidebar" id="appSidebar" aria-label="CyberLab AI navigation">
+      <a class="brand" href="/" aria-label="CyberLab AI overview">
+        <span class="brand-icon" aria-hidden="true">C</span>
+        <span><strong>CyberLab AI</strong><small>Security workspace</small></span>
+      </a>
+      <p class="nav-caption">WORKSPACE</p>
+      <nav class="primary-nav" id="primaryNavigation" aria-label="Main navigation">
+        <button type="button" data-view="overview"><span aria-hidden="true">◫</span>Overview</button>
+        <button type="button" data-view="detection"><span aria-hidden="true">⌕</span>Detection &amp; alerts</button>
+        <button type="button" data-view="cases"><span aria-hidden="true">▣</span>Cases &amp; investigation</button>
+        <button type="button" data-view="intelligence"><span aria-hidden="true">◎</span>Threat intelligence</button>
+        <button type="button" data-view="response"><span aria-hidden="true">◇</span>Response &amp; cyber range</button>
+        <button type="button" data-view="learning"><span aria-hidden="true">▤</span>Learning academy</button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="sim-badge"><i aria-hidden="true"></i> Simulation environment</span>
+        <small>Use authorized lab data only</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button type="button" class="menu-button" id="menuButton" aria-label="Open navigation" aria-expanded="false" aria-controls="appSidebar">☰</button>
+          <div>
+            <p class="eyebrow">CYBERLAB AI <span aria-hidden="true">/</span> SECURITY WORKSPACE</p>
+            <h1 id="pageTitle">Security overview</h1>
+          </div>
+        </div>
+        <div class="topbar-meta">
+          <span id="workspaceStatus" role="status" aria-live="polite">Loading workspace…</span>
+        </div>
+      </header>
+
+      <section class="page-intro" aria-label="Section description">
+        <p id="pageDescription">A unified workspace for security learning, detection, investigation and controlled simulation.</p>
+        <div class="quick-actions" id="quickActions">
+          <button type="button" data-open-view="detection">Analyze a URL</button>
+          <button type="button" data-open-view="cases">Review cases</button>
+          <button type="button" data-open-view="learning">Start learning</button>
+        </div>
+      </section>
+
+      <nav class="subnav" id="sectionNavigation" aria-label="Section views"></nav>
+
+      <label class="academy-picker" id="academyPickerWrap" for="academyPicker" hidden>
+        <span>Learning module</span>
+        <select id="academyPicker">
+          <option value="dashboard">Learning overview</option>
+          <option value="phishing">Phishing simulator</option>
+          <option value="investigator">Phishing URL analysis</option>
+          <option value="xss">XSS lab</option>
+          <option value="sqli">SQL injection lab</option>
+          <option value="password">Password security</option>
+          <option value="malware">Malware response</option>
+          <option value="virus">Propagation simulation</option>
+          <option value="ransomware">Ransomware simulation</option>
+          <option value="social">Social engineering</option>
+          <option value="weak">Weak-password lab</option>
+          <option value="leakage">Data exposure</option>
+          <option value="quiz">Final challenge</option>
+        </select>
+      </label>
+
+      <section class="workspace" aria-label="Selected CyberLab AI workspace">
+        <div class="frame-state" id="frameState" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Loading selected workspace…</span>
+        </div>
+        <iframe id="socFrame" title="Security operations workspace" loading="eager" hidden></iframe>
+        <iframe id="learningFrame" title="Learning academy workspace" loading="lazy" hidden></iframe>
+      </section>
+      <footer class="main-footer">CyberLab AI · Security analysis and actions shown in this workspace may be simulated; verify source context before acting.</footer>
+    </main>
+  </div>
+</body>
+</html>

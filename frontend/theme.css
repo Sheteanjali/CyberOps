@@ -1,0 +1,437 @@
+:root {
+  --theme-background: #ffffff;
+  --theme-surface: #f8fafc;
+  --theme-heading: #172554;
+  --theme-primary: #2563eb;
+  --theme-learning: #7c3aed;
+  --theme-success: #16a34a;
+  --theme-warning: #d97706;
+  --theme-text: #334155;
+  --theme-border: #e2e8f0;
+  --platform-page: var(--theme-background);
+  --platform-surface: var(--theme-surface);
+  --platform-surface-raised: var(--theme-surface);
+  --platform-border: var(--theme-border);
+  --platform-text: var(--theme-text);
+  --platform-muted: #475569;
+  --platform-accent: var(--theme-primary);
+}
+
+body.platform-theme {
+  color-scheme: light;
+  --bg: var(--platform-page);
+  --bg-secondary: var(--platform-surface-raised);
+  --panel: var(--platform-surface);
+  --panel2: var(--platform-surface-raised);
+  --panel3: #f1f5f9;
+  --border: var(--platform-border);
+  --line: var(--platform-border);
+  --text: var(--platform-text);
+  --text-strong: var(--theme-heading);
+  --muted: var(--platform-muted);
+  --muted-2: #64748b;
+  --sidebar: var(--platform-surface);
+  --sidebar-bg: var(--platform-surface);
+  --sidebar-hover: #f1f5f9;
+  --sidebar-active: #eff6ff;
+  --topbar-bg: rgba(255, 255, 255, .96);
+  --accent: var(--platform-accent);
+  --primary: var(--platform-accent);
+  background: #ffffff !important;
+  background-image: none !important;
+  color: var(--platform-text);
+}
+
+body.platform-theme,
+body.platform-theme .app,
+body.platform-theme .main,
+body.platform-theme main,
+body.platform-theme #content,
+body.platform-theme .content,
+body.platform-theme .workspace,
+body.platform-theme .section,
+body.platform-theme .section.active {
+  background-color: var(--theme-background) !important;
+  background-image: none !important;
+  color: var(--platform-text);
+}
+
+body.platform-theme .sidebar,
+body.platform-theme .topbar,
+body.platform-theme .card,
+body.platform-theme .panel,
+body.platform-theme .detail-box,
+body.platform-theme .chat,
+body.platform-theme .graph-placeholder,
+body.platform-theme .soc-incident-item,
+body.platform-theme .soc-evidence-link,
+body.platform-theme .ab-workspace,
+body.platform-theme .workspace-card,
+body.platform-theme .metric-card,
+body.platform-theme .table-wrap {
+  background-color: var(--theme-surface) !important;
+  background-image: none !important;
+  color: var(--platform-text);
+  border-color: var(--platform-border);
+}
+
+body.platform-theme .topbar,
+body.platform-theme .sidebar {
+  border-color: var(--platform-border);
+}
+
+body.platform-theme p,
+body.platform-theme small,
+body.platform-theme label,
+body.platform-theme th,
+body.platform-theme td,
+body.platform-theme .muted,
+body.platform-theme .empty {
+  color: var(--platform-text);
+}
+
+body.platform-theme input,
+body.platform-theme select,
+body.platform-theme textarea,
+body.platform-theme pre,
+body.platform-theme code,
+body.platform-theme .terminal,
+body.platform-theme .chat-msg,
+body.platform-theme .event-detail,
+body.platform-theme .detail-box {
+  background-color: #f8fafc !important;
+  background-image: none !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border);
+}
+
+body.platform-theme button:not(.primary):not(.success):not(.danger),
+body.platform-theme .btn:not(.primary):not(.danger),
+body.platform-theme .ghost,
+body.platform-theme .nav button,
+body.platform-theme .nav .nav-link {
+  background-color: #f8fafc;
+  color: var(--platform-text);
+  border-color: var(--platform-border);
+}
+
+body.platform-theme .nav button:hover,
+body.platform-theme .nav button.active,
+body.platform-theme .nav .nav-link:hover,
+body.platform-theme .primary-nav button:hover,
+body.platform-theme .primary-nav button[aria-current="page"] {
+  background-color: #eff6ff;
+  color: var(--theme-primary);
+}
+
+body.platform-theme *,
+body.platform-theme *::before,
+body.platform-theme *::after {
+  background-image: none !important;
+}
+
+body.platform-theme * {
+  color: var(--theme-text) !important;
+}
+
+body.platform-theme a {
+  color: var(--theme-primary) !important;
+}
+
+body.platform-theme button,
+body.platform-theme .btn,
+body.platform-theme .nav .nav-link {
+  background-color: var(--theme-surface) !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border);
+}
+
+body.platform-theme.platform-theme button:not(.primary):not(.danger):not(.success),
+body.platform-theme.platform-theme .btn:not(.primary):not(.danger):not(.success) {
+  background-color: var(--theme-surface) !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border) !important;
+}
+
+body.platform-theme .primary,
+body.platform-theme button.primary,
+body.platform-theme .btn.primary,
+body.platform-theme .button-primary,
+body.platform-theme .btn.danger,
+body.platform-theme button.danger,
+body.platform-theme .btn.success,
+body.platform-theme button.success {
+  color: #ffffff !important;
+}
+
+body.platform-theme .primary,
+body.platform-theme button.primary,
+body.platform-theme .btn.primary,
+body.platform-theme .button-primary {
+  background-color: var(--theme-primary) !important;
+  border-color: var(--theme-primary);
+}
+
+body.platform-theme .btn.danger,
+body.platform-theme button.danger {
+  background-color: #dc2626 !important;
+  border-color: #dc2626;
+}
+
+body.platform-theme .btn.success,
+body.platform-theme button.success {
+  background-color: var(--theme-success) !important;
+  border-color: var(--theme-success);
+}
+
+body.platform-theme .success,
+body.platform-theme .ok,
+body.platform-theme .good,
+body.platform-theme .badge.low {
+  color: var(--theme-success) !important;
+}
+
+body.platform-theme .warning,
+body.platform-theme .warn,
+body.platform-theme .badge.medium {
+  color: var(--theme-warning) !important;
+}
+
+body.platform-theme .danger,
+body.platform-theme .error,
+body.platform-theme .bad,
+body.platform-theme .badge.high,
+body.platform-theme .badge.critical {
+  color: #991b1b !important;
+}
+
+body.platform-theme .critical {
+  background-color: #fee2e2 !important;
+}
+
+body.platform-theme [class*="terminal"],
+body.platform-theme [class*="console"],
+body.platform-theme [class*="commandbar"],
+body.platform-theme [class*="titlebar"] {
+  background-color: #f8fafc !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border);
+}
+
+body.platform-theme.platform-theme #content [class*="terminal"],
+body.platform-theme.platform-theme #content [class*="console"],
+body.platform-theme.platform-theme #content [class*="commandbar"],
+body.platform-theme.platform-theme #content [class*="titlebar"] {
+  background-color: #f8fafc !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border) !important;
+}
+
+body.platform-theme input,
+body.platform-theme select,
+body.platform-theme textarea,
+body.platform-theme pre,
+body.platform-theme code {
+  background-color: #f8fafc !important;
+  color: var(--platform-text) !important;
+  border-color: var(--platform-border);
+}
+
+body.platform-theme .primary,
+body.platform-theme button.primary,
+body.platform-theme .btn.primary,
+body.platform-theme .button-primary {
+  background-color: var(--theme-primary) !important;
+  color: #ffffff !important;
+  border-color: var(--theme-primary) !important;
+}
+
+body.platform-theme h1,
+body.platform-theme h2,
+body.platform-theme h3,
+body.platform-theme h4,
+body.platform-theme h5,
+body.platform-theme h6,
+body.platform-theme .academy-brand strong,
+body.platform-theme .module-card h3,
+body.platform-theme .lesson-card h3 {
+  color: var(--theme-heading) !important;
+}
+
+body.platform-theme .academy-header,
+body.platform-theme .academy-footer,
+body.platform-theme #academyMain {
+  background: var(--theme-background) !important;
+  color: var(--theme-text) !important;
+}
+
+body.platform-theme .academy-header {
+  border-color: var(--theme-border) !important;
+}
+
+body.platform-theme .academy-header,
+body.platform-theme #academyMain {
+  --page: var(--theme-background);
+  --surface: var(--theme-surface);
+  --surface-soft: var(--theme-surface);
+  --ink: var(--theme-heading);
+  --muted: var(--theme-text);
+  --line: var(--theme-border);
+  --brand: var(--theme-learning);
+  --brand-dark: #6d28d9;
+  --mint: #dcfce7;
+  --success: var(--theme-success);
+  --warning: #fef3c7;
+}
+
+body.platform-theme .hero,
+body.platform-theme .module-hero {
+  background: var(--theme-surface) !important;
+  color: var(--theme-heading) !important;
+  border: 1px solid var(--theme-border) !important;
+}
+
+body.platform-theme .hero:after {
+  display: none;
+}
+
+body.platform-theme .hero .eyebrow,
+body.platform-theme .hero p,
+body.platform-theme .module-hero p {
+  color: var(--theme-text) !important;
+}
+
+body.platform-theme .continue-card,
+body.platform-theme .panel,
+body.platform-theme .module-card,
+body.platform-theme .lesson-card,
+body.platform-theme .lesson-block,
+body.platform-theme .glossary-item,
+body.platform-theme .saved-row,
+body.platform-theme .quiz-question {
+  background-color: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
+}
+
+body.platform-theme .definition,
+body.platform-theme .example-box,
+body.platform-theme .flow-node,
+body.platform-theme .flow-node[aria-pressed="true"],
+body.platform-theme .compare-card,
+body.platform-theme .compare-card[aria-pressed="true"],
+body.platform-theme .flow-explanation,
+body.platform-theme .answer-option,
+body.platform-theme .answer-option:hover,
+body.platform-theme .match-source,
+body.platform-theme .match-source[aria-pressed="true"],
+body.platform-theme .match-target,
+body.platform-theme .match-target.matched,
+body.platform-theme .empty-state,
+body.platform-theme .loading-state {
+  background-color: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
+}
+
+body.platform-theme .definition,
+body.platform-theme .example-box,
+body.platform-theme .step-list li,
+body.platform-theme .takeaways,
+body.platform-theme .flow-explanation,
+body.platform-theme .glossary-item p,
+body.platform-theme .match-target span,
+body.platform-theme .academy-brand small,
+body.platform-theme .academy-nav button,
+body.platform-theme .header-progress,
+body.platform-theme .module-card p,
+body.platform-theme .lesson-card p,
+body.platform-theme .module-meta,
+body.platform-theme .panel p,
+body.platform-theme .panel li,
+body.platform-theme .quiz-result,
+body.platform-theme .academy-footer,
+body.platform-theme .glossary-item small {
+  color: var(--theme-text) !important;
+}
+
+body.platform-theme .academy-nav button:hover,
+body.platform-theme .academy-nav button[aria-current="page"] {
+  background: #f3e8ff !important;
+  color: var(--theme-learning) !important;
+}
+
+body.platform-theme .brand-mark,
+body.platform-theme .module-number,
+body.platform-theme .step-list li:before {
+  background: #f3e8ff !important;
+  color: var(--theme-learning) !important;
+}
+
+body.platform-theme .search-box input,
+body.platform-theme input,
+body.platform-theme select,
+body.platform-theme textarea {
+  background-color: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
+}
+
+body.platform-theme .button,
+body.platform-theme .button-quiet,
+body.platform-theme .lesson-nav button {
+  background-color: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
+}
+
+body.platform-theme .button-primary,
+body.platform-theme .academy-back {
+  background-color: var(--theme-primary) !important;
+  color: #ffffff !important;
+  border-color: var(--theme-primary) !important;
+}
+
+body.platform-theme .hero .button-primary {
+  background-color: var(--theme-primary) !important;
+  color: #ffffff !important;
+}
+
+body.platform-theme .scenario-tag,
+body.platform-theme .notice {
+  background-color: #fef3c7 !important;
+  color: var(--theme-warning) !important;
+}
+
+body.platform-theme .answer-feedback {
+  background-color: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+}
+
+body.platform-theme .answer-feedback.correct,
+body.platform-theme .lesson-status.done {
+  background-color: #dcfce7 !important;
+  color: var(--theme-success) !important;
+}
+
+body.platform-theme .answer-feedback.incorrect {
+  background-color: #fff7ed !important;
+  color: #c2410c !important;
+}
+
+body.platform-theme .progress-track {
+  background-color: var(--theme-border) !important;
+}
+
+body.platform-theme button:focus-visible,
+body.platform-theme a:focus-visible,
+body.platform-theme input:focus-visible,
+body.platform-theme [tabindex]:focus-visible,
+body.platform-theme button:focus-visible,
+body.platform-theme a:focus-visible,
+body.platform-theme input:focus-visible,
+body.platform-theme select:focus-visible,
+body.platform-theme textarea:focus-visible {
+  outline: 3px solid var(--theme-primary);
+  outline-offset: 3px;
+}

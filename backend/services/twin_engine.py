@@ -1,44 +1,56 @@
 
 """
 CyberLab AI - Advanced Digital Twin Cyber Range Engine
+=======================================================
+File: backend/services/twin_engine.py
+Version: 2.2.0
 
-Isolated, state-only cybersecurity simulation.
+Persistent, state-only cybersecurity training simulation.
 
 Features:
-- Persistent simulation sessions
 - Simulated enterprise infrastructure
-- Asset security status tracking
-- Attack progression modeling
+- Persistent Digital Twin sessions
+- Synthetic phishing-to-endpoint-compromise scenario
 - Defensive action simulation
 - Isolation, patching, restoration and monitoring
-- Risk-based defender scoring
-- Audit logging
-- Incident timeline
 - Repeat-action protection
-- Security posture calculation
-- Session state persistence
+- Risk-based defender scoring
+- Synthetic security posture calculation
+- Incident timeline
+- Persistent action history
+- Database audit logging
+- Validated simulation state
+- Safe session and asset lookup
+- Atomic database updates
 
 IMPORTANT:
-This engine does NOT:
-- Execute system commands
-- Modify actual endpoints
-- Scan real networks
-- Access external systems
-- Deploy malware
-- Perform real attacks
+- No real network scanning
+- No real host command execution
+- No production infrastructure modification
+- No real endpoint isolation
+- No actual patch deployment
+- No malware execution
 
-All operations modify synthetic database state only.
+All actions update synthetic database state only.
 """
 
+from __future__ import annotations
+
 import copy
+import logging
+import math
+import re
 
 from datetime import datetime, timezone
+from typing import Any
 
 from ..database import db_session, init_db
-from ..models.advanced import (
-    TwinSession,
-    AuditEntry,
-)
+from ..models.advanced import TwinSession, AuditEntry
+
+
+ENGINE_VERSION = "2.2.0"
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -53,8 +65,16 @@ ACTIONS = {
 }
 
 MAX_TIMELINE_ENTRIES = 200
-
+MAX_ACTION_HISTORY = 1000
 MAX_SCORE = 100
+
+MAX_ORGANIZATION_NAME_LENGTH = 150
+MAX_SESSION_ID_LENGTH = 128
+MAX_ASSET_ID_LENGTH = 50
+
+IDENTIFIER_PATTERN = re.compile(
+    r"^[A-Za-z0-9_-]+$"
+)
 
 ATTACK_PROGRESS_REDUCTION = {
     "isolate": 15,
@@ -68,6 +88,13 @@ DEFENDER_SCORE_REWARD = {
     "patch": 12,
     "restore": 20,
     "monitor": 5,
+}
+
+CRITICALITY_WEIGHTS = {
+    "low": 1,
+    "medium": 2,
+    "high": 3,
+    "critical": 4,
 }
 
 
@@ -116,10 +143,10 @@ INITIAL = {
     "scenario": {
         "name": "Phishing to Endpoint Compromise",
         "description": (
-            "A synthetic phishing scenario where "
-            "an employee workstation is initially "
-            "compromised. Analysts must investigate "
-            "and apply defensive actions."
+            "A synthetic phishing scenario where an "
+            "employee workstation is initially compromised. "
+            "Analysts must investigate and apply "
+            "simulated defensive actions."
         ),
         "synthetic": True,
     },
@@ -129,73 +156,324 @@ INITIAL = {
 
 
 # ============================================================
-# UTILITY FUNCTIONS
+# TIME AND NUMBER HELPERS
 # ============================================================
 
-def utc_now():
-    """
-    Return current UTC timestamp.
-    """
+def utc_now() -> str:
+    """Return an ISO-8601 UTC timestamp."""
 
     return datetime.now(
         timezone.utc
     ).isoformat()
 
 
-def clamp(value, minimum=0, maximum=100):
+def clamp(
+    value: Any,
+    minimum: float = 0,
+    maximum: float = MAX_SCORE,
+) -> float:
     """
-    Restrict numeric values to a valid range.
+    Clamp a finite numeric value.
+
+    Reject booleans, NaN, infinity and
+    non-numeric values.
     """
+
+    if isinstance(value, bool):
+        raise ValueError(
+            "Simulation score must be numeric."
+        )
+
+    try:
+        number = float(value)
+    except (
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as exc:
+        raise ValueError(
+            "Simulation score must be numeric."
+        ) from exc
+
+    if not math.isfinite(number):
+        raise ValueError(
+            "Simulation score must be finite."
+        )
 
     return max(
         minimum,
-        min(maximum, value)
+        min(maximum, number),
     )
 
 
-def find_asset(assets, asset_id):
+def _score(value: Any) -> int:
+    return int(
+        round(clamp(value))
+    )
+
+
+# ============================================================
+# INPUT VALIDATION
+# ============================================================
+
+def validate_identifier(
+    value: Any,
+    label: str,
+    max_length: int,
+    minimum_length: int = 1,
+) -> str:
     """
-    Find a simulated asset by its identifier.
+    Validate session and asset identifiers.
+    """
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (str, int))
+    ):
+        raise ValueError(
+            f"{label} must be a string or integer."
+        )
+
+    normalized = str(value).strip()
+
+    if not (
+        minimum_length <= len(normalized) <= max_length
+    ):
+        raise ValueError(
+            f"{label} must contain "
+            f"{minimum_length} to {max_length} characters."
+        )
+
+    if not IDENTIFIER_PATTERN.fullmatch(
+        normalized
+    ):
+        raise ValueError(
+            f"{label} contains invalid characters."
+        )
+
+    return normalized
+
+
+def validate_organization_name(
+    name: Any,
+) -> str:
+    """
+    Validate a synthetic organization name.
+    """
+
+    if not isinstance(name, str):
+        raise ValueError(
+            "Organization name must be text."
+        )
+
+    normalized = name.strip()
+
+    if not (
+        2 <= len(normalized)
+        <= MAX_ORGANIZATION_NAME_LENGTH
+    ):
+        raise ValueError(
+            "Organization name must contain "
+            "2 to 150 characters."
+        )
+
+    if any(
+        ord(character) < 32
+        or ord(character) == 127
+        for character in normalized
+    ):
+        raise ValueError(
+            "Organization name contains "
+            "invalid control characters."
+        )
+
+    return normalized
+
+
+# ============================================================
+# ASSET HELPERS
+# ============================================================
+
+def find_asset(
+    assets: list[dict],
+    asset_id: str,
+):
+    """
+    Locate an existing simulated asset.
     """
 
     return next(
         (
             asset
             for asset in assets
-            if asset.get("id") == asset_id
+            if isinstance(asset, dict)
+            and asset.get("id") == asset_id
         ),
         None,
     )
 
 
-def append_timeline(state, message):
+def append_timeline(
+    state: dict,
+    message: str,
+) -> None:
     """
-    Append an event to the simulation timeline.
+    Append a simulation event while
+    retaining a bounded timeline.
     """
 
-    timeline = list(
-        state.get("timeline", [])
+    timeline = state.get(
+        "timeline", []
     )
 
-    timeline.append(message)
+    if not isinstance(timeline, list):
+        raise ValueError(
+            "Simulation timeline is invalid."
+        )
+
+    timeline = list(timeline)
+
+    timeline.append(
+        str(message)
+    )
 
     state["timeline"] = timeline[
         -MAX_TIMELINE_ENTRIES:
     ]
 
 
-def calculate_security_posture(assets):
-    """
-    Calculate a synthetic security posture score.
+# ============================================================
+# SIMULATION STATE VALIDATION
+# ============================================================
 
-    This is a training heuristic, not a real
-    vulnerability assessment.
+def validate_state(
+    state: Any,
+) -> dict:
+    """
+    Validate stored simulation data.
+
+    Existing session state is not silently
+    replaced with a fresh scenario.
+    """
+
+    if not isinstance(state, dict):
+        raise ValueError(
+            "Simulation state is invalid."
+        )
+
+    assets = state.get("assets")
+
+    if not isinstance(assets, list):
+        raise ValueError(
+            "Simulation assets are invalid."
+        )
+
+    asset_ids = set()
+
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise ValueError(
+                "Simulation asset record is invalid."
+            )
+
+        asset_id = validate_identifier(
+            asset.get("id"),
+            "Simulated asset ID",
+            MAX_ASSET_ID_LENGTH,
+            minimum_length=2,
+        )
+
+        if asset_id in asset_ids:
+            raise ValueError(
+                "Duplicate simulated asset ID."
+            )
+
+        asset_ids.add(asset_id)
+
+        for field in (
+            "compromised",
+            "isolated",
+            "patched",
+            "monitored",
+        ):
+            if not isinstance(
+                asset.get(field),
+                bool,
+            ):
+                raise ValueError(
+                    f"Asset {asset_id} has invalid "
+                    f"{field} state."
+                )
+
+    for field in (
+        "attacker_progress",
+        "defender_score",
+    ):
+        clamp(
+            state.get(field)
+        )
+
+    if not isinstance(
+        state.get("timeline"),
+        list,
+    ):
+        raise ValueError(
+            "Simulation timeline is invalid."
+        )
+
+    if not isinstance(
+        state.get("actions_taken"),
+        list,
+    ):
+        raise ValueError(
+            "Simulation action history is invalid."
+        )
+
+    if not isinstance(
+        state.get("scenario"),
+        dict,
+    ):
+        raise ValueError(
+            "Simulation scenario is invalid."
+        )
+
+    if state.get("status") not in (
+        "active",
+        "completed",
+        "expired",
+    ):
+        raise ValueError(
+            "Simulation session status is invalid."
+        )
+
+    return state
+
+
+# ============================================================
+# SECURITY POSTURE CALCULATION
+# ============================================================
+
+def calculate_security_posture(
+    assets: list[dict],
+) -> dict:
+    """
+    Calculate synthetic security posture.
+
+    Training heuristic:
+        Baseline: 50
+        Patched: +20
+        Monitored: +10
+        Isolated: +10
+        Compromised: -40
+
+    This is not a real vulnerability assessment.
     """
 
     if not assets:
         return {
             "score": 0,
             "level": "unknown",
+            "method": "synthetic_training_heuristic",
         }
 
     total = 0
@@ -215,10 +493,10 @@ def calculate_security_posture(assets):
         if asset.get("compromised"):
             score -= 40
 
-        total += clamp(score)
+        total += _score(score)
 
-    average = round(
-        total / len(assets)
+    average = int(
+        round(total / len(assets))
     )
 
     if average >= 85:
@@ -234,34 +512,42 @@ def calculate_security_posture(assets):
         "score": average,
         "level": level,
         "method": "synthetic_training_heuristic",
+        "real_world_assessment": False,
     }
 
 
-def calculate_risk(assets, attacker_progress):
+# ============================================================
+# SYNTHETIC RISK CALCULATION
+# ============================================================
+
+def calculate_risk(
+    assets: list[dict],
+    attacker_progress: Any,
+) -> dict:
     """
     Calculate synthetic organizational risk.
-    """
 
-    criticality_weights = {
-        "low": 1,
-        "medium": 2,
-        "high": 3,
-        "critical": 4,
-    }
+    Risk is derived from attacker progress
+    and weighted compromised assets.
+    """
 
     compromised_weight = 0
 
     for asset in assets:
         if asset.get("compromised"):
+            criticality = str(
+                asset.get("criticality", "low")
+            ).lower()
+
             compromised_weight += (
-                criticality_weights.get(
-                    asset.get("criticality"),
-                    1,
+                CRITICALITY_WEIGHTS.get(
+                    criticality, 1
                 ) * 10
             )
 
-    score = clamp(
-        attacker_progress + compromised_weight
+    score = _score(
+        clamp(attacker_progress)
+        + compromised_weight
     )
 
     if score >= 85:
@@ -277,45 +563,69 @@ def calculate_risk(assets, attacker_progress):
         "score": score,
         "level": level,
         "method": "synthetic_training_heuristic",
+        "real_world_assessment": False,
     }
 
 
-def enrich_state(state):
+# ============================================================
+# ENRICH SIMULATION STATE
+# ============================================================
+
+def enrich_state(
+    state: dict,
+) -> dict:
     """
-    Add calculated metrics without modifying
-    the persisted source state.
+    Add calculated metrics to a copy
+    of the stored simulation state.
     """
 
-    result = copy.deepcopy(state)
+    validate_state(state)
 
-    assets = result.get("assets", [])
-
-    result["security_posture"] = (
-        calculate_security_posture(assets)
+    result = copy.deepcopy(
+        state
     )
 
-    result["risk_assessment"] = calculate_risk(
-        assets,
-        result.get("attacker_progress", 0),
+    assets = result["assets"]
+
+    result["security_posture"] = (
+        calculate_security_posture(
+            assets
+        )
+    )
+
+    result["risk_assessment"] = (
+        calculate_risk(
+            assets,
+            result["attacker_progress"],
+        )
     )
 
     result["asset_summary"] = {
         "total": len(assets),
         "compromised": sum(
-            bool(asset.get("compromised"))
+            asset["compromised"]
             for asset in assets
         ),
         "isolated": sum(
-            bool(asset.get("isolated"))
+            asset["isolated"]
             for asset in assets
         ),
         "patched": sum(
-            bool(asset.get("patched"))
+            asset["patched"]
             for asset in assets
         ),
         "monitored": sum(
-            bool(asset.get("monitored"))
+            asset["monitored"]
             for asset in assets
+        ),
+    }
+
+    result["simulation_metadata"] = {
+        "engine_version": ENGINE_VERSION,
+        "simulation_only": True,
+        "real_actions_executed": False,
+        "scoring_method": (
+            "deterministic_training_heuristic"
         ),
     }
 
@@ -323,12 +633,18 @@ def enrich_state(state):
 
 
 # ============================================================
-# ACTION VALIDATION
+# DEFENSIVE ACTION VALIDATION
 # ============================================================
 
-def validate_action(asset, action):
+def validate_action(
+    asset: dict,
+    action: str,
+) -> None:
     """
-    Validate the requested defensive action.
+    Reject unsupported or repeated actions.
+
+    Restoration requires isolation and
+    an existing compromised asset.
     """
 
     if action not in ACTIONS:
@@ -368,18 +684,18 @@ def validate_action(asset, action):
 
 
 # ============================================================
-# ACTION EXECUTION
+# APPLY SIMULATED DEFENSIVE ACTION
 # ============================================================
 
 def apply_defensive_action(
-    state,
-    asset,
-    action,
-):
+    state: dict,
+    asset: dict,
+    action: str,
+) -> dict:
     """
-    Modify synthetic asset state.
+    Update in-memory synthetic state.
 
-    No real-world security operations are executed.
+    Does not execute real security operations.
     """
 
     validate_action(
@@ -407,13 +723,13 @@ def apply_defensive_action(
         action
     ]
 
-    state["attacker_progress"] = clamp(
-        state.get("attacker_progress", 0)
+    state["attacker_progress"] = _score(
+        clamp(state["attacker_progress"])
         - reduction
     )
 
-    state["defender_score"] = clamp(
-        state.get("defender_score", 0)
+    state["defender_score"] = _score(
+        clamp(state["defender_score"])
         + reward
     )
 
@@ -425,20 +741,22 @@ def apply_defensive_action(
     }
 
     actions_taken = list(
-        state.get("actions_taken", [])
+        state["actions_taken"]
     )
 
     actions_taken.append(
         action_record
     )
 
-    state["actions_taken"] = actions_taken
+    state["actions_taken"] = actions_taken[
+        -MAX_ACTION_HISTORY:
+    ]
 
     append_timeline(
         state,
         (
             f"{action.upper()} applied to "
-            f"{asset['name']} "
+            f"{asset.get('name', asset['id'])} "
             "(simulation only)"
         ),
     )
@@ -447,120 +765,140 @@ def apply_defensive_action(
 
 
 # ============================================================
-# 1. CREATE SIMULATION SESSION
+# DATABASE SESSION LOOKUP
 # ============================================================
 
-def create(name="Training Organization"):
+def _load_session(
+    db,
+    session_id: Any,
+):
+    """
+    Retrieve a simulation session.
+
+    Supports string and integer identifiers.
+    """
+
+    normalized = validate_identifier(
+        session_id,
+        "Simulation session ID",
+        MAX_SESSION_ID_LENGTH,
+    )
+
+    # Preserve the original identifier for
+    # database models using string primary keys.
+    session = db.get(
+        TwinSession,
+        normalized,
+    )
+
+    # Support integer primary keys if the
+    # installed model uses an integer ID.
+    if session is None and normalized.isdigit():
+        session = db.get(
+            TwinSession,
+            int(normalized),
+        )
+
+    return session
+
+
+# ============================================================
+# CREATE SIMULATION SESSION
+# ============================================================
+
+def create(
+    name: str = "Training Organization",
+) -> dict:
     """
     Create a persistent Digital Twin session.
 
-    Compatible endpoint:
+    Compatible API:
         POST /api/twin/sessions
     """
 
+    organization_name = validate_organization_name(
+        name
+    )
+
     init_db()
-
-    name = str(name).strip()
-
-    if not 2 <= len(name) <= 150:
-        raise ValueError(
-            "Organization name must contain "
-            "2 to 150 characters."
-        )
 
     initial_state = copy.deepcopy(
         INITIAL
     )
 
-    with db_session() as db:
+    validate_state(
+        initial_state
+    )
 
+    with db_session() as db:
         session = TwinSession(
-            name=name,
+            name=organization_name,
             state=initial_state,
         )
 
         db.add(session)
         db.flush()
 
-        return {
+        result = {
             "session_id": session.id,
             "name": session.name,
             "state": enrich_state(
-                session.state
+                initial_state
             ),
+            "synthetic": True,
+        }
+
+        logger.info(
+            "Digital Twin session created: %s",
+            session.id,
+        )
+
+        return result
+
+
+def list_sessions() -> dict:
+    """Return saved Digital Twin sessions for the dashboard."""
+
+    init_db()
+
+    with db_session() as db:
+        sessions = (
+            db.query(TwinSession)
+            .order_by(TwinSession.created_at.desc())
+            .all()
+        )
+
+        return {
+            "sessions": [
+                {
+                    "session_id": str(session.id),
+                    "name": session.name,
+                }
+                for session in sessions
+            ],
             "synthetic": True,
         }
 
 
 # ============================================================
-# 2. GET SIMULATION STATE
+# RETRIEVE SIMULATION STATE
 # ============================================================
 
-def state(session_id):
+def state(
+    session_id: Any,
+) -> dict | None:
     """
-    Retrieve current Digital Twin session state.
+    Retrieve persisted simulation state.
 
-    Compatible endpoint:
-        GET /api/twin/{session_id}/state
+    Returns None when the session is absent.
     """
 
     init_db()
 
     with db_session() as db:
-
-        session = db.get(
-            TwinSession,
-            session_id
-        )
-
-        if session is None:
-            return None
-
-        return {
-            "session_id": session.id,
-            "name": session.name,
-            "state": enrich_state(
-                session.state
-            ),
-            "synthetic": True,
-        }
-
-
-# ============================================================
-# 3. APPLY DEFENSIVE ACTION
-# ============================================================
-
-def act(
-    session_id,
-    asset_id,
-    action,
-):
-    """
-    Apply a simulated defensive action.
-
-    Compatible endpoint:
-        POST /api/twin/{session_id}/actions
-    """
-
-    if action not in ACTIONS:
-        raise ValueError(
-            "Unknown defensive action."
-        )
-
-    asset_id = str(asset_id).strip()
-
-    if not asset_id:
-        raise ValueError(
-            "Asset ID is required."
-        )
-
-    init_db()
-
-    with db_session() as db:
-
-        session = db.get(
-            TwinSession,
-            session_id
+        session = _load_session(
+            db,
+            session_id,
         )
 
         if session is None:
@@ -570,13 +908,80 @@ def act(
             session.state
         )
 
-        assets = current_state.get(
-            "assets", []
+        validate_state(
+            current_state
         )
+
+        return {
+            "session_id": session.id,
+            "name": session.name,
+            "state": enrich_state(
+                current_state
+            ),
+            "synthetic": True,
+        }
+
+
+# ============================================================
+# APPLY PERSISTENT DEFENSIVE ACTION
+# ============================================================
+
+def act(
+    session_id: Any,
+    asset_id: str,
+    action: str,
+) -> dict | None:
+    """
+    Apply a simulated defensive action.
+
+    Compatible API:
+        POST /api/twin/{session_id}/actions
+
+    State changes and audit entry are committed
+    within the same database transaction.
+    """
+
+    normalized_asset_id = validate_identifier(
+        asset_id,
+        "Simulated asset ID",
+        MAX_ASSET_ID_LENGTH,
+        minimum_length=2,
+    )
+
+    if action not in ACTIONS:
+        raise ValueError(
+            "Unknown defensive action."
+        )
+
+    init_db()
+
+    with db_session() as db:
+        session = _load_session(
+            db,
+            session_id,
+        )
+
+        if session is None:
+            return None
+
+        current_state = copy.deepcopy(
+            session.state
+        )
+
+        validate_state(
+            current_state
+        )
+
+        if current_state["status"] != "active":
+            raise ValueError(
+                "Simulation session is not active."
+            )
+
+        assets = current_state["assets"]
 
         asset = find_asset(
             assets,
-            asset_id
+            normalized_asset_id,
         )
 
         if asset is None:
@@ -584,9 +989,9 @@ def act(
                 "Unknown asset."
             )
 
-        # ----------------------------------------------------
-        # APPLY SIMULATED ACTION
-        # ----------------------------------------------------
+        # --------------------------------------------
+        # APPLY THE SYNTHETIC ACTION
+        # --------------------------------------------
 
         action_record = apply_defensive_action(
             current_state,
@@ -594,37 +999,46 @@ def act(
             action,
         )
 
-        # ----------------------------------------------------
-        # UPDATE PERSISTED STATE
-        # ----------------------------------------------------
-
         current_state["assets"] = assets
+
+        validate_state(
+            current_state
+        )
+
+        # --------------------------------------------
+        # PERSIST THE UPDATED STATE
+        # --------------------------------------------
 
         session.state = current_state
 
-        # ----------------------------------------------------
-        # WRITE AUDIT ENTRY
-        # ----------------------------------------------------
+        # --------------------------------------------
+        # WRITE DATABASE AUDIT ENTRY
+        # --------------------------------------------
 
         audit_entry = AuditEntry(
             action="twin_" + action,
             details={
-                "session_id": session_id,
-                "asset_id": asset_id,
+                "session_id": str(session.id),
+                "asset_id": normalized_asset_id,
                 "action": action,
                 "timestamp": action_record[
                     "timestamp"
                 ],
                 "simulated": True,
+                "engine_version": ENGINE_VERSION,
             },
         )
 
         db.add(audit_entry)
         db.flush()
 
-        # ----------------------------------------------------
-        # RETURN UPDATED STATE
-        # ----------------------------------------------------
+        logger.info(
+            "Digital Twin simulated action: "
+            "session=%s asset=%s action=%s",
+            session.id,
+            normalized_asset_id,
+            action,
+        )
 
         return {
             "session_id": session.id,
@@ -632,5 +1046,56 @@ def act(
                 current_state
             ),
             "action": action_record,
-            "simulated": True,
+            "synthetic": True,
         }
+
+
+# ============================================================
+# CAPABILITIES
+# ============================================================
+
+def capabilities() -> dict:
+    """
+    Report implemented engine capabilities.
+    """
+
+    return {
+        "engine": "digital_twin_cyber_range",
+        "version": ENGINE_VERSION,
+        "mode": "persistent_state_simulation",
+        "simulation_only": True,
+        "supported_actions": sorted(
+            ACTIONS
+        ),
+        "features": [
+            "Persistent simulation sessions",
+            "Simulated enterprise assets",
+            "Synthetic phishing scenario",
+            "Defensive action simulation",
+            "Repeat-action protection",
+            "Defender scoring",
+            "Synthetic risk assessment",
+            "Security posture calculation",
+            "Action timeline",
+            "Database audit logging",
+            "State validation",
+        ],
+        "limits": {
+            "max_timeline_entries": (
+                MAX_TIMELINE_ENTRIES
+            ),
+            "max_action_history": (
+                MAX_ACTION_HISTORY
+            ),
+            "max_score": MAX_SCORE,
+        },
+        "real_network_operations": False,
+        "real_host_modification": False,
+        "real_attack_execution": False,
+        "external_scanning": False,
+    }
+
+
+# ============================================================
+# END OF FILE
+# ============================================================

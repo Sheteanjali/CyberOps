@@ -14,6 +14,7 @@ progress tracking and certificate generation.
 // ============================================================
 // GLOBAL STATE
 // ============================================================
+//Ai_cy
 const S = {
     view: 'dashboard',
     progress: new Set(
@@ -539,8 +540,141 @@ function renderInvestigator() {
 // ============================================================
 // LIVE URL ANALYSIS
 // ============================================================
+const CYBERLAB_ANALYSIS_PENDING_KEYS = new Map();
+const CYBERLAB_ANALYSIS_IN_FLIGHT = new Map();
+
+function cyberLabNormalizeAnalysisUrl(url) {
+    return String(url || "").trim();
+}
+
+function cyberLabCreateIdempotencyKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+    }
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, value =>
+            value.toString(16).padStart(2, "0")
+        ).join("");
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return `cyberlab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+}
+
+function cyberLabLockAnalysisSubmit(event, busy) {
+    const form = event?.currentTarget?.tagName === "FORM"
+        ? event.currentTarget
+        : event?.target?.closest?.("form");
+    if (!form) return;
+    form.dataset.cyberlabBusy = busy ? "true" : "false";
+    form.querySelectorAll('button[type="submit"], button:not([type])').forEach(button => {
+        button.disabled = busy;
+    });
+}
+
+async function cyberLabFetchAnalysis(url, body, options = {}) {
+    const normalizedUrl = cyberLabNormalizeAnalysisUrl(url);
+    if (!normalizedUrl) {
+        throw new Error("Enter a URL to analyze.");
+    }
+
+    const active = CYBERLAB_ANALYSIS_IN_FLIGHT.get(normalizedUrl);
+    if (active) {
+        return active;
+    }
+
+    let key = options.reuseKey
+        || CYBERLAB_ANALYSIS_PENDING_KEYS.get(normalizedUrl);
+    if (!key) {
+        key = cyberLabCreateIdempotencyKey();
+    }
+    CYBERLAB_ANALYSIS_PENDING_KEYS.set(normalizedUrl, key);
+
+    const request = (async () => {
+        let response;
+        let data = null;
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+                response = await fetch("/api/analyze", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Idempotency-Key": key
+                    },
+                    body: JSON.stringify({
+                        ...body,
+                        url: normalizedUrl
+                    })
+                });
+            } catch (error) {
+                if (attempt === 0) {
+                    continue;
+                }
+                throw new Error(
+                    "The analysis request could not reach the server. "
+                    + "Retrying will reuse the original request key."
+                );
+            }
+
+            try {
+                data = await response.json();
+            } catch (_) {
+                data = null;
+            }
+
+            if (response.status === 409) {
+                CYBERLAB_ANALYSIS_PENDING_KEYS.delete(normalizedUrl);
+                throw new Error(
+                    data?.detail
+                    || "This Idempotency-Key was already used for a different URL."
+                );
+            }
+
+            if (response.status >= 500 && response.status <= 599 && attempt === 0) {
+                continue;
+            }
+
+            if (response.status >= 500 && response.status <= 599) {
+                throw new Error(
+                    data?.detail
+                    || "The analysis request did not complete. "
+                    + "Retrying will reuse the original request key."
+                );
+            }
+
+            if (!response.ok) {
+                CYBERLAB_ANALYSIS_PENDING_KEYS.delete(normalizedUrl);
+                throw new Error(
+                    data?.detail
+                    || `Analysis failed (${response.status}).`
+                );
+            }
+
+            CYBERLAB_ANALYSIS_PENDING_KEYS.delete(normalizedUrl);
+            return data;
+        }
+
+        throw new Error(
+            "The analysis request did not complete. "
+            + "Retrying will reuse the original request key."
+        );
+    })();
+
+    CYBERLAB_ANALYSIS_IN_FLIGHT.set(normalizedUrl, request);
+    try {
+        return await request;
+    } finally {
+        CYBERLAB_ANALYSIS_IN_FLIGHT.delete(normalizedUrl);
+    }
+}
+
 async function analyzeUrl(event) {
     event.preventDefault();
+    cyberLabLockAnalysisSubmit(event, true);
     const box =
         document.getElementById(
             'analysis'
@@ -584,30 +718,8 @@ async function analyzeUrl(event) {
         </div>
     `;
     try {
-        const response =
-            await fetch(
-                '/api/analyze',
-                {
-                    method:
-                        'POST',
-                    headers: {
-                        'Content-Type':
-                            'application/json'
-                    },
-                    body:
-                        JSON.stringify({
-                            url: url
-                        })
-                }
-            );
         const data =
-            await response.json();
-        if (!response.ok) {
-            throw new Error(
-                data.detail
-                || 'Analysis failed'
-            );
-        }
+            await cyberLabFetchAnalysis(url, {});
         // ----------------------------------------------------
         // NEW BACKEND RESPONSE
         // ----------------------------------------------------
@@ -629,6 +741,14 @@ async function analyzeUrl(event) {
             data.machine_learning || {};
         const risk =
             data.risk || {};
+        const siem =
+            data.siem || {};
+        const alertDecision =
+            siem.alert_decision || {};
+        const generatedAlerts =
+            Array.isArray(siem.alerts)
+            ? siem.alerts
+            : [];
         const ai =
             data.ai_analysis || {};
         const correlation =
@@ -928,6 +1048,35 @@ async function analyzeUrl(event) {
                             )}
                         </div>
                     </div>
+                </div>
+                <div class="card">
+                    <h3>
+                        SIEM Alert Decision
+                    </h3>
+                    <p>
+                        <b>
+                            ${alertDecision.should_alert
+                                ? 'Alert created'
+                                : alertDecision.decision === 'no_alert'
+                                ? 'No alert created'
+                                : 'Decision unavailable'}
+                        </b>
+                    </p>
+                    <p>
+                        ${esc(
+                            alertDecision.reason
+                            || 'This analysis did not return a separate SIEM alert decision.'
+                        )}
+                    </p>
+                    ${
+                        generatedAlerts.length
+                        ? `<p>Alert rule: ${esc(generatedAlerts[0].rule_id||'Unspecified')} · Severity: ${esc(generatedAlerts[0].severity||'Unspecified')}</p>`
+                        : ''
+                    }
+                    <small>
+                        Model classification and hybrid risk score are triage evidence,
+                        not proof of malicious activity or alert severity.
+                    </small>
                 </div>
                 <!-- ========================================
                      URL ANALYSIS
@@ -1586,6 +1735,8 @@ async function analyzeUrl(event) {
                 ${esc(error.message)}
             </div>
         `;
+    } finally {
+        cyberLabLockAnalysisSubmit(event, false);
     }
 }
 // ============================================================
@@ -5675,7 +5826,7 @@ window.v9AnswerLearning=async(choice)=>{document.querySelectorAll('.learning-cho
 window.v9NextScenario=()=>v9RenderScenario();
 window.v9LearningComplete=()=>{document.getElementById('content').innerHTML=`<div class="learning-complete"><div class="learning-complete-mark">✓</div><h2>Learning Completed</h2><p>${CYBERLAB_V9.answered} / ${CYBERLAB_V9.total} scenarios completed</p><div class="learning-score">Knowledge Score: ${CYBERLAB_V9.score}%</div><button class="btn move-to-labs" onclick="v9OpenLabs()">MOVE TOWARDS LABS</button></div>`};
 window.v9OpenLabs=()=>{const labs=v9Labs(CYBERLAB_V9.catalog,CYBERLAB_V9.module).slice(0,10);document.getElementById('content').innerHTML=`<div class="labs-stage"><div class="labs-stage-head"><div><span class="badge">PRACTICAL STAGE</span><h2>${v9e(CYBERLAB_V9.learning?.module_title||'Room')} — 10 Practical Labs</h2></div><button class="btn secondary" onclick="v9RenderLearningHome()">← Learning</button></div><div class="practical-lab-grid">${labs.map((l,i)=>`<div class="practical-lab-card"><span class="lab-number">LAB ${String(i+1).padStart(2,'0')}</span><h3>${v9e(l.title||l.name||`Lab ${i+1}`)}</h3><p>${v9e(l.description||'Hands-on defensive investigation using the isolated CyberBox.')}</p><div class="lab-card-actions"><span class="pill">${v9e(l.difficulty||'Practical')}</span><button class="btn" onclick="v8StartLab('${v9e(l.lab_id||l.id)}')">Start Lab</button></div></div>`).join('')}</div></div>`};
-window.v9Investigate=async()=>{const input=document.getElementById('v9OsintUrl'),box=document.getElementById('v9OsintResults');const url=input?.value?.trim();if(!url)return toast?.('Enter a suspicious URL first.');box.innerHTML='<div class="investigator-results">Running real passive investigation...</div>';try{const d=await v9Json('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});const pick=(o,...keys)=>{for(const k of keys)if(o?.[k]!==undefined&&o?.[k]!==null)return o[k];return 'Unavailable'};const block=(title,value)=>`<div class="investigator-result-card"><h4>${title}</h4><pre class="muted" style="white-space:pre-wrap;margin:0">${v9e(typeof value==='string'?value:JSON.stringify(value,null,2))}</pre></div>`;box.innerHTML=`<div class="investigator-results"><div class="investigator-result-grid">${block('URL Analysis',pick(d,'url_analysis','url','features'))}${block('DNS / IP OSINT',pick(d,'osint','dns','host_intelligence'))}${block('Domain / RDAP',pick(d,'domain','domain_analysis','rdap'))}${block('SSL / TLS',pick(d,'ssl','tls','ssl_analysis'))}${block('Threat Intelligence',pick(d,'threat_intel','reputation'))}${block('ML Prediction',pick(d,'ml','prediction','ml_prediction'))}${block('Risk Correlation',pick(d,'risk','risk_score'))}${block('AI Explanation',pick(d,'ai_explanation','explanation','recommendation'))}</div></div>`}catch(e){box.innerHTML=`<div class="clue bad"><b>Investigation failed.</b><br>${v9e(e.message)}</div>`}};
+window.v9Investigate=async()=>{const input=document.getElementById('v9OsintUrl'),box=document.getElementById('v9OsintResults');const url=input?.value?.trim();if(!url)return toast?.('Enter a suspicious URL first.');if(box.dataset.cyberlabBusy==='true')return;box.dataset.cyberlabBusy='true';box.innerHTML='<div class="investigator-results">Running real passive investigation...</div>';try{const d=await cyberLabFetchAnalysis(url,{});const pick=(o,...keys)=>{for(const k of keys)if(o?.[k]!==undefined&&o?.[k]!==null)return o[k];return 'Unavailable'};const block=(title,value)=>`<div class="investigator-result-card"><h4>${title}</h4><pre class="muted" style="white-space:pre-wrap;margin:0">${v9e(typeof value==='string'?value:JSON.stringify(value,null,2))}</pre></div>`;box.innerHTML=`<div class="investigator-results"><div class="investigator-result-grid">${block('URL Analysis',pick(d,'url_analysis','url','features'))}${block('DNS / IP OSINT',pick(d,'osint','dns','host_intelligence'))}${block('Domain / RDAP',pick(d,'domain','domain_analysis','rdap'))}${block('SSL / TLS',pick(d,'ssl','tls','ssl_analysis'))}${block('Threat Intelligence',pick(d,'threat_intel','reputation'))}${block('ML Prediction',pick(d,'ml','prediction','ml_prediction'))}${block('Risk Correlation',pick(d,'risk','risk_score'))}${block('AI Explanation',pick(d,'ai_explanation','explanation','recommendation'))}</div></div>`}catch(e){box.innerHTML=`<div class="clue bad"><b>Investigation failed.</b><br>${v9e(e.message)}</div>`}finally{box.dataset.cyberlabBusy='false'}};
 window.addEventListener('DOMContentLoaded',()=>{if(typeof renderers!=='undefined'){['phishing','investigator','xss','sqli','password','malware','virus','ransomware','social','weak','leakage'].forEach(m=>{renderers[m]=()=>v9OpenRoom(m)})}});
 
 /* ============================================================
@@ -5759,12 +5910,15 @@ window.cl10next=async()=>{
 window.cl10lab=id=>{if(typeof v8StartLab==='function')return v8StartLab(id);if(typeof v7OpenLab==='function')return v7OpenLab(id);toast?.('Lab runtime unavailable.')};
 window.cl10investigate=async()=>{
  const url=document.getElementById('cl10Url')?.value?.trim(),box=document.getElementById('cl10Results');if(!url)return toast?.('Enter a suspicious URL first.');
+ if(box?.dataset.cyberlabBusy==='true')return;
+ if(box)box.dataset.cyberlabBusy='true';
  box.innerHTML='<div class="card">Running real passive investigation...</div>';
  try{
-  const d=await cl10api('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const d=await cyberLabFetchAnalysis(url,{});
   const b=(t,v)=>`<div class="investigator-result-card"><h3>${t}</h3><pre>${cl10e(typeof v==='string'?v:JSON.stringify(v??'Unavailable',null,2))}</pre></div>`;
   box.innerHTML=`<div class="investigator-result-grid">${b('🔗 URL Analysis',d.url_analysis||d.url)}${b('🌐 DNS / IP',d.osint)}${b('🌍 Domain / RDAP',d.domain)}${b('🔐 SSL / TLS',d.ssl)}${b('🛡️ Threat Intelligence',d.threat_intelligence||'Unavailable / Not configured / No existing report')}${b('🤖 ML Prediction',d.machine_learning)}${b('📊 Risk Correlation',d.risk)}${b('🧠 AI Explanation',d.ai_analysis)}</div>`;
  }catch(e){box.innerHTML=`<div class="clue bad">${cl10e(e.message)}</div>`}
+ finally{if(box)box.dataset.cyberlabBusy='false'}
 };
 (function(){if(document.getElementById('cl10style'))return;const s=document.createElement('style');s.id='cl10style';s.textContent=`
 .cl10-room{display:grid;gap:24px}.cl10-scenario,.cl10-section{scroll-margin-top:18px}.cl10-head,.cl10-title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.cl10-score b{display:block;font-size:1.5rem}.cl10-score small{opacity:.65}.cl10-progress{height:6px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden;margin:14px 0}.cl10-progress span{display:block;height:100%;background:var(--accent)}.cl10-case{padding:18px;border:1px solid rgba(127,127,127,.25);border-radius:12px}.cl10-evidence{white-space:pre-wrap;padding:14px;margin:12px 0;background:rgba(127,127,127,.05);border:1px solid rgba(127,127,127,.2);border-radius:10px}.cl10-coach-wait{margin-top:14px;padding:14px;border:1px dashed rgba(127,127,127,.3);border-radius:10px}.cl10-suggestion{padding:12px;margin:12px 0;background:rgba(80,120,255,.1);border-radius:10px}.cl10-jump{margin-top:15px}.cl10-learn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.practical-lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.practical-lab-card{display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid rgba(127,127,127,.22);border-radius:12px;background:var(--card,#111827)}.practical-lab-card .btn{margin-top:auto}.cl10-tags{display:flex;gap:6px;flex-wrap:wrap}.cl10-tags span{font-size:.72rem;padding:5px 8px;border:1px solid rgba(127,127,127,.22);border-radius:99px}.investigator-result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:14px}.investigator-result-card{padding:14px;border:1px solid rgba(127,127,127,.22);border-radius:10px;overflow:auto}.investigator-result-card pre{white-space:pre-wrap;font-size:.78rem}.investigator-input-row{display:flex;gap:10px;flex-wrap:wrap}.investigator-input-row input{flex:1;min-width:260px}@media(max-width:720px){.cl10-learn-grid{grid-template-columns:1fr}.investigator-result-grid{grid-template-columns:1fr}}
@@ -5871,9 +6025,9 @@ function m11Leak(){
 }
 window.m11LeakScore=()=>{const n=[0,1,2,3,4,5].filter(i=>document.getElementById(`l${i}`).checked).length,r=Math.round(100-(n/6*85)),l=r<=25?'Low':r<=50?'Medium':r<=75?'High':'Critical';document.getElementById('m11LeakBar').style.width=`${100-r}%`;document.getElementById('m11LeakRisk').textContent=`Risk: ${l} (${r}%)`;document.getElementById('m11Coach').innerHTML=m11Coach(`${n}/6 controls enabled. The estimate is educational; reduce exposure with least privilege, encryption, private storage, protected backups and data-loss controls.`)};
 function m11Investigator(){
- return `<section class="card m11-section"><h3>Real Passive URL Investigator</h3><p class="muted">This is the real investigator from your project — URL structure, DNS/IP OSINT, RDAP, TLS, existing threat-intelligence evidence, ML, risk correlation and AI explanation.</p><form id="m11UrlForm" class="row"><input id="m11Url" class="input" style="flex:1;min-width:260px" placeholder="https://example.com/login" required><button class="btn">Analyze URL</button></form><div id="m11Analysis"></div></section>`;
+ return `<section class="card m11-section"><h3>Real Passive URL Investigator</h3><p class="muted">This is the real investigator from your project — URL structure, DNS/IP OSINT, RDAP, TLS, existing threat-intelligence evidence, ML, risk correlation and AI explanation.</p><form id="m11UrlForm" class="row"><input id="m11Url" class="input" style="flex:1;min-width:260px" placeholder="https://example.com/login" required><label class="muted" style="display:flex;align-items:center;gap:8px"><input id="m11ExternalConsent" type="checkbox"> Allow passive external enrichment</label><button class="btn">Analyze URL</button></form><p class="muted">External enrichment is disabled unless you explicitly allow it. The trained ML prediction can still run from URL features. Private, loopback and reserved destinations are rejected.</p><div id="m11Analysis"></div></section>`;
 }
-async function m11Analyze(e){e.preventDefault();const u=document.getElementById('m11Url').value.trim(),b=document.getElementById('m11Analysis');b.innerHTML='<div class="clue">Running passive investigation...</div>';try{const d=await m11api('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})});const card=(t,v)=>`<div class="card"><h3>${t}</h3><pre class="m11-json">${m11esc(typeof v==='string'?v:JSON.stringify(v??'Unavailable',null,2))}</pre></div>`;b.innerHTML=`<div class="m11-results">${card('🔗 URL Analysis',d.url_analysis||d.url)}${card('🌐 DNS / IP OSINT',d.osint)}${card('🌍 Domain / RDAP',d.domain)}${card('🔐 SSL / TLS',d.ssl)}${card('🛡️ Threat Intelligence',d.threat_intelligence||'Unavailable / Not configured / No existing report')}${card('🤖 ML Prediction',d.machine_learning)}${card('📊 Risk Correlation',d.risk)}${card('🧠 AI Explanation',d.ai_analysis)}</div>`}catch(x){b.innerHTML=`<div class="clue bad">${m11esc(x.message)}</div>`}}
+async function m11Analyze(e){e.preventDefault();cyberLabLockAnalysisSubmit(e,true);const u=document.getElementById('m11Url').value.trim(),consent=document.getElementById('m11ExternalConsent').checked,b=document.getElementById('m11Analysis');b.innerHTML='<div class="clue">Running passive investigation...</div>';try{const d=await cyberLabFetchAnalysis(u,{external_enrichment_consent:consent});const card=(t,v)=>`<div class="card"><h3>${t}</h3><pre class="m11-json">${m11esc(typeof v==='string'?v:JSON.stringify(v??'Unavailable',null,2))}</pre></div>`;b.innerHTML=`<div class="m11-results">${card('🔗 URL Analysis',d.url_analysis||d.url)}${card('🌐 DNS / IP OSINT',d.osint)}${card('🌍 Domain / RDAP',d.domain)}${card('🔐 SSL / TLS',d.ssl)}${card('🛡️ Threat Intelligence',d.threat_intelligence||'Unavailable / Not configured / No existing report')}${card('🤖 ML Prediction',d.machine_learning)}${card('📊 Risk Correlation',d.risk)}${card('🧠 AI Explanation',d.ai_analysis)}${card('⚠️ Model Limitation','The model output is triage evidence, not proof of malicious intent. Known reserved domains such as example.com and example.org require analyst review because they may receive a false-positive model result.')}</div>`}catch(x){b.innerHTML=`<div class="clue bad">${m11esc(x.message)}</div>`}finally{cyberLabLockAnalysisSubmit(e,false)}}
 function m11Generic(){return `<section class="card m11-section"><h3>Interactive Defensive Scenario</h3><p>Review the module-specific warning signs and choose a defensive action in the practical labs below.</p>${m11Coach()}</section>`}
 async function m11Open(module){
  M11.module=module;
@@ -6095,12 +6249,12 @@ function v19Array(value){return Array.isArray(value)?value:[]}
 function v19Object(value){return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
 function v19EvidenceRows(items,emptyText){const rows=v19Array(items);if(!rows.length)return `<tr><td colspan="4" class="muted">${esc(emptyText)}</td></tr>`;return rows.slice(0,12).map(item=>{const x=v19Object(item);return `<tr><td>${esc(x.source||x.category||'Evidence')}</td><td>${esc(x.finding||x.indicator||x.title||x.description||'—')}</td><td>${esc(x.severity||x.direction||'—')}</td><td>${esc(x.confidence??x.reliability??'—')}</td></tr>`}).join('')}
 function v19XaiRows(xai){const x=v19Object(xai),rows=v19Array(x.top_features||x.top_contributors||x.feature_contributions||x.contributions);if(!rows.length)return '<tr><td colspan="3" class="muted">No model-attribution details were returned.</td></tr>';return rows.slice(0,10).map(item=>{const f=v19Object(item);return `<tr><td>${esc(f.label||f.feature||f.name||'Feature')}</td><td>${esc(f.value??f.feature_value??'—')}</td><td>${esc(f.contribution??f.importance??f.shap_value??f.score??'—')}</td></tr>`}).join('')}
-function v19CaseCard(c){c=v19Object(c);if(!Object.keys(c).length)return '';return `<div class="card" style="margin-top:16px"><h3>📁 Investigation Case</h3><div class="kv"><div>Case ID</div><div><code>${esc(c.case_id||c.id||'Unavailable')}</code></div><div>Status</div><div>${esc(c.status||'Unavailable')}</div><div>Severity</div><div>${esc(c.severity||'Unavailable')}</div><div>Evidence Fingerprint</div><div><code>${esc(c.evidence_fingerprint||c.fingerprint||'Unavailable')}</code></div></div></div>`}
+function v19CaseCard(c){c=v19Object(c);if(!Object.keys(c).length)return '';const id=String(c.case_id||c.id||'');const openLink=id?`<a class="button" href="/advanced.html?case_id=${encodeURIComponent(id)}#copilot">Open this case in SOC Copilot</a>`:'';return `<div class="card" style="margin-top:16px"><h3>📁 Investigation Case</h3><div class="kv"><div>Case ID</div><div><code>${esc(id||'Unavailable')}</code></div><div>Status</div><div>${esc(c.status||'Unavailable')}</div><div>Severity</div><div>${esc(c.severity||'Unavailable')}</div><div>Evidence Fingerprint</div><div><code>${esc(c.evidence_fingerprint||c.fingerprint||'Unavailable')}</code></div></div>${openLink}</div>`}
 function v19CorrelationCard(c){c=v19Object(c);if(!Object.keys(c).length)return '';const supporting=c.supporting_evidence||c.supporting||[],conflicting=c.conflicting_evidence||c.conflicting||[],gaps=c.evidence_gaps||c.gaps||[];return `<div class="card" style="margin-top:16px"><h3>🧩 Multi-Source Evidence Correlation</h3><div class="kv"><div>Confidence</div><div>${esc(c.confidence??c.correlation_confidence??'Unavailable')}</div><div>Coverage</div><div>${esc(c.coverage?.score??c.coverage??'Unavailable')}</div><div>Correlation State</div><div>${esc(c.correlation_state||c.state||'Unavailable')}</div><div>Evidence Fingerprint</div><div><code>${esc(c.evidence_fingerprint||'Unavailable')}</code></div></div><h4>Supporting Evidence</h4><table class="table"><tr><th>Source</th><th>Finding</th><th>Severity</th><th>Confidence</th></tr>${v19EvidenceRows(supporting,'No supporting evidence returned.')}</table><h4>Conflicting / Reducing Context</h4><table class="table"><tr><th>Source</th><th>Finding</th><th>Severity</th><th>Confidence</th></tr>${v19EvidenceRows(conflicting,'No conflicting evidence returned.')}</table><h4>Evidence Gaps</h4>${v19Array(gaps).length?`<ul>${v19Array(gaps).map(g=>`<li>${esc(typeof g==='object'?(g.finding||g.source||g.description||JSON.stringify(g)):g)}</li>`).join('')}</ul>`:'<p class="muted">No evidence gaps reported.</p>'}</div>`}
 function v19XaiCard(x){x=v19Object(x);if(!Object.keys(x).length)return '';return `<div class="card" style="margin-top:16px"><h3>🧠 Explainable AI (XAI)</h3><p class="muted">${esc(x.explanation||x.narrative||x.method||'Model-attribution evidence returned by the backend.')}</p><table class="table"><tr><th>Feature</th><th>Observed Value</th><th>Contribution</th></tr>${v19XaiRows(x)}</table></div>`}
 function v19AppendAdvancedAnalysis(data){const box=document.getElementById('analysis');if(!box)return;const correlation=data.evidence_correlation||data.correlation||data.correlation_summary||{},caseData=data.case||data.investigation_case||data.case_summary||{},xai=data.xai||data.explainability||data.model_explanation||data.machine_learning?.xai||{};const html=v19CaseCard(caseData)+v19CorrelationCard(correlation)+v19XaiCard(xai);if(html)box.insertAdjacentHTML('beforeend',html)}
 const v19AnalyzeUrlBase=analyzeUrl;
-analyzeUrl=async function(event){const box=document.getElementById('analysis');if(!event||!box)return v19AnalyzeUrlBase(event);event.preventDefault();const url=document.getElementById('urlInput')?.value?.trim();if(!url)return;box.innerHTML='<div class="card"><h3>🔄 Investigation Running...</h3><p>Correlating URL, OSINT, RDAP, SSL/TLS, threat intelligence, ML, XAI and case evidence...</p></div>';try{const response=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis failed');const realFetch=window.fetch;window.fetch=async()=>({ok:true,json:async()=>data});try{await v19AnalyzeUrlBase({preventDefault(){}})}finally{window.fetch=realFetch}v19AppendAdvancedAnalysis(data)}catch(error){box.innerHTML=`<div class="clue bad"><b>Analysis failed.</b><br>${esc(error.message)}</div>`}};
+analyzeUrl=async function(event){const box=document.getElementById('analysis');if(!event||!box)return v19AnalyzeUrlBase(event);event.preventDefault();cyberLabLockAnalysisSubmit(event,true);const url=document.getElementById('urlInput')?.value?.trim();if(!url)return cyberLabLockAnalysisSubmit(event,false);box.innerHTML='<div class="card"><h3>🔄 Investigation Running...</h3><p>Correlating URL, OSINT, RDAP, SSL/TLS, threat intelligence, ML, XAI and case evidence...</p></div>';try{const data=await cyberLabFetchAnalysis(url,{});const realFetch=window.fetch;window.fetch=async()=>({ok:true,status:200,json:async()=>data});try{await v19AnalyzeUrlBase({preventDefault(){},currentTarget:event?.currentTarget,target:event?.target})}finally{window.fetch=realFetch}v19AppendAdvancedAnalysis(data)}catch(error){box.innerHTML=`<div class="clue bad"><b>Analysis failed.</b><br>${esc(error.message)}</div>`}finally{cyberLabLockAnalysisSubmit(event,false)}};
 
 /* ============================================================
 File Name: script.js
@@ -6226,15 +6380,16 @@ analyzeUrl=async function(event){
  const box=document.getElementById('analysis');
  if(!event||!box)return v21AnalyzeUrlBase(event);
  event.preventDefault();
+ cyberLabLockAnalysisSubmit(event,true);
  const url=document.getElementById('urlInput')?.value?.trim();if(!url)return;
  box.innerHTML='<div class="card"><h3>🔄 Investigation Running...</h3><p>Analyzing URL, OSINT, RDAP, SSL/TLS, threat intelligence, ML, XAI, evidence correlation and relationship graph...</p></div>';
  try{
-  const response=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis failed');
-  const realFetch=window.fetch;window.fetch=async()=>({ok:true,json:async()=>data});
-  try{await v21AnalyzeUrlBase({preventDefault(){}})}finally{window.fetch=realFetch}
+  const data=await cyberLabFetchAnalysis(url,{});
+  const realFetch=window.fetch;window.fetch=async()=>({ok:true,status:200,json:async()=>data});
+  try{await v21AnalyzeUrlBase({preventDefault(){},currentTarget:event?.currentTarget,target:event?.target})}finally{window.fetch=realFetch}
   v21AppendRelationship(data);
  }catch(error){box.innerHTML=`<div class="clue bad"><b>Analysis failed.</b><br>${esc(error.message)}</div>`}
+ finally{cyberLabLockAnalysisSubmit(event,false)}
 };
 (function(){
  if(document.getElementById('v21RelationshipCss'))return;

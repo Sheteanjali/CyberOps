@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-
+// This is the main entry point for the CyberLab AI frontend application.#index.html
 <html lang="en">
 
 <head>
@@ -10,9 +10,9 @@
 
         content="width=device-width, initial-scale=1">
 
-  <meta name="theme-color" content="#07101c">
+  <meta name="theme-color" content="#ffffff">
 
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="light">
 
   <meta name="description"
 
@@ -24,7 +24,26 @@
 
   </title>
 
+  <script>
+    if (new URLSearchParams(location.search).get("embedded") === "1") {
+      document.documentElement.classList.add("embedded-app");
+    }
+  </script>
+
   <link rel="stylesheet" href="/static/style.css">
+
+  <style>
+    html.embedded-app body { min-height: 100vh; overflow-x: hidden; }
+    html.embedded-app .sidebar,
+    html.embedded-app .top,
+    html.embedded-app #menuBtn { display: none !important; }
+    html.embedded-app .app { display: block !important; min-height: 0; }
+    html.embedded-app main { display: block !important; width: 100% !important; min-width: 0; margin: 0 !important; }
+    html.embedded-app #content { width: 100%; max-width: none !important; padding: 18px !important; }
+    html.embedded-app .ab-workspace,
+    html.embedded-app #socWorkspace,
+    html.embedded-app #evidenceGraphSection { margin: 0 18px; }
+  </style>
 
   <style>
 
@@ -358,6 +377,14 @@
 
     }
 
+    .cla-back-btn { font-size: 12px; }
+    .ab-status[data-state="offline"] { color: #fb7185; }
+    .ab-status[data-state="connecting"] { color: #fbbf24; }
+    @media (max-width: 600px) {
+      .ab-output { height: 340px; padding: 14px; font-size: 12px; }
+      .ab-toolbar button { flex: 1 1 145px; }
+      .ab-header h2 { font-size: 21px; }
+    }
     @media (max-width: 950px) {
 
       .ab-grid {
@@ -384,9 +411,11 @@
 
   </style>
 
+  <link rel="stylesheet" href="/static/theme.css">
+
 </head>
 
-<body>
+<body class="platform-theme">
 
 <div class="app">
 
@@ -687,6 +716,7 @@
       <!-- Session controls -->
 
       <div class="ab-toolbar">
+      <button id="abBack" class="btn secondary cla-back-btn" type="button">← Back to Dashboard</button>
 
         <button id="abStart"
 
@@ -1494,7 +1524,12 @@ Type "help" for supported commands.
 
    */
 
+  let healthRequestInProgress = false;
   async function checkBackend() {
+    if (healthRequestInProgress) return;
+    healthRequestInProgress = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
 
     const status = $("platformStatus");
 
@@ -1508,7 +1543,8 @@ Type "help" for supported commands.
 
         cache: "no-store",
 
-        credentials: "same-origin"
+        credentials: "same-origin",
+        signal: controller.signal
 
       });
 
@@ -1520,7 +1556,7 @@ Type "help" for supported commands.
 
       const data = await response.json();
 
-      const online = data.status === "ok";
+      const online = data.status === "ok" || data.status === "healthy";
 
       status.textContent = online
 
@@ -1587,6 +1623,19 @@ Type "help" for supported commands.
     });
 
   }
+
+  const backButton = $("abBack");
+  if (backButton) backButton.addEventListener("click", () => {
+    const attackbox = $("attackboxWorkspace");
+    const content = $("content");
+    if (attackbox) attackbox.hidden = true;
+    if (content) content.hidden = false;
+    if (typeof window.show === "function") window.show("dashboard");
+    else {
+      const dashboard = document.querySelector('[data-view="dashboard"]');
+      if (dashboard) dashboard.click();
+    }
+  });
 
   checkBackend();
 

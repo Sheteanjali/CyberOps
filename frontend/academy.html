@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="An independent, beginner-friendly cybersecurity learning academy with lessons, interactive explanations, and locally saved progress.">
+  <title>CyberLab Academy | Learn Cybersecurity</title>
+  <link rel="stylesheet" href="/static/academy.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/academy.js" defer></script>
+</head>
+<body class="platform-theme">
+  <header class="academy-header">
+    <a class="academy-brand" href="/static/academy.html" aria-label="CyberLab Academy home">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span><strong>CyberLab Academy</strong><small>Learn safely. Build understanding.</small></span>
+    </a>
+    <a class="academy-back button button-primary" href="/">← Back to Main Dashboard</a>
+    <nav class="academy-nav" aria-label="Academy navigation">
+      <button type="button" data-page="home" aria-current="page">My learning</button>
+      <button type="button" data-page="glossary">Glossary</button>
+      <button type="button" data-page="saved">Saved lessons</button>
+    </nav>
+    <div class="header-progress"><span id="headerProgress">0% complete</span><span class="progress-track"><i id="headerProgressBar"></i></span></div>
+  </header>
+  <main id="academyMain" tabindex="-1">
+    <div class="loading-state">Preparing your learning path…</div>
+  </main>
+  <footer class="academy-footer">
+    <span>Independent education space</span>
+    <span>All examples are educational. No scanning, command execution, or real-world actions.</span>
+  </footer>
+</body>
+</html>

@@ -6,7 +6,8 @@ color 0B
 
 REM ============================================================
 REM CYBERLAB AI - ADVANCED PROJECT LAUNCHER
-REM Phishing Detection + AttackBox + Advanced SOC + Cyber Range
+REM Phishing Detection + AttackBox + Advanced SOC
+REM Cyber Range + Research Experiments
 REM ============================================================
 
 cd /d "%~dp0"
@@ -24,6 +25,7 @@ echo ============================================================
 echo AI-Powered Cybersecurity Simulator
 echo OSINT-Based Phishing Detection
 echo Custom AttackBox ^| Advanced SOC ^| Cyber Range
+echo Research Experiments ^| Evaluation Dashboard
 echo ============================================================
 echo.
 
@@ -31,7 +33,7 @@ REM ============================================================
 REM 1. CHECK PROJECT STRUCTURE
 REM ============================================================
 
-echo [1/9] Checking project structure...
+echo [1/10] Checking project structure...
 
 for %%F in (
     "backend\main.py"
@@ -49,14 +51,14 @@ for %%F in (
     )
 )
 
-echo [OK] Project structure verified.
+echo [OK] Main project structure verified.
 echo.
 
 REM ============================================================
 REM 2. CHECK ADVANCED SOC MODULES
 REM ============================================================
 
-echo [2/9] Checking Advanced SOC modules...
+echo [2/10] Checking Advanced SOC modules...
 
 for %%F in (
     "backend\api\siem.py"
@@ -76,19 +78,46 @@ for %%F in (
     )
 )
 
-echo [OK] All Advanced SOC modules found.
+echo [OK] Advanced SOC modules verified.
 echo.
 
 REM ============================================================
-REM 3. DETECT PYTHON
+REM 3. CHECK EXISTING RESEARCH MODULES
 REM ============================================================
 
-echo [3/9] Detecting Python...
+echo [3/10] Checking Research modules...
+
+for %%F in (
+    "backend\research_engine.py"
+    "backend\research_routes.py"
+    "backend\research_correlation.py"
+    "backend\research_data_generator.py"
+    "backend\research_ground_truth.py"
+    "backend\research_history.py"
+    "backend\research_llm.py"
+    "backend\research_metrics.py"
+    "backend\research_optimizer.py"
+    "backend\research_prompts.py"
+    "backend\research_statistics.py"
+) do (
+    if not exist "%%~F" (
+        echo [ERROR] Missing research module: %%~F
+        goto :FAILED
+    )
+)
+
+echo [OK] Existing Research modules verified.
+echo.
+
+REM ============================================================
+REM 4. DETECT PYTHON
+REM ============================================================
+
+echo [4/10] Detecting Python...
 
 set "PY="
 
 where py >nul 2>&1
-
 if not errorlevel 1 (
     py -3 --version >nul 2>&1
     if not errorlevel 1 set "PY=py -3"
@@ -108,7 +137,6 @@ if not defined PY (
 %PY% --version
 
 %PY% -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)"
-
 if errorlevel 1 (
     echo [ERROR] Python 3.10 or newer required.
     goto :FAILED
@@ -118,34 +146,36 @@ echo [OK] Python detected.
 echo.
 
 REM ============================================================
-REM 4. CREATE VIRTUAL ENVIRONMENT
+REM 5. PREPARE VIRTUAL ENVIRONMENT
 REM ============================================================
 
-echo [4/9] Preparing virtual environment...
+echo [5/10] Preparing virtual environment...
 
 if not exist "%VENV_PY%" (
     echo [INFO] Creating virtual environment...
 
     %PY% -m venv ".venv"
 
-    if errorlevel 1 (
-        echo [ERROR] Virtual environment creation failed.
-        goto :FAILED
-    )
+    if errorlevel 1 goto :VENV_ERROR
+)
+
+if not exist "%VENV_PY%" (
+    echo [ERROR] Virtual environment Python not found.
+    goto :VENV_ERROR
 )
 
 "%VENV_PY%" --version
 
-if errorlevel 1 goto :FAILED
+if errorlevel 1 goto :VENV_ERROR
 
 echo [OK] Virtual environment ready.
 echo.
 
 REM ============================================================
-REM 5. INSTALL AND VERIFY DEPENDENCIES
+REM 6. INSTALL AND VERIFY DEPENDENCIES
 REM ============================================================
 
-echo [5/9] Checking dependencies...
+echo [6/10] Checking dependencies...
 
 set "CURRENT_HASH="
 set "SAVED_HASH="
@@ -168,44 +198,43 @@ if /I "!CURRENT_HASH!"=="!SAVED_HASH!" (
 ) else (
     echo [INFO] Installing dependencies...
 
+    "%VENV_PY%" -m pip install --upgrade pip
+
+    if errorlevel 1 goto :DEPENDENCY_ERROR
+
     "%VENV_PY%" -m pip install -r requirements.txt
 
-    if errorlevel 1 (
-        echo [ERROR] Dependency installation failed.
-        goto :FAILED
-    )
+    if errorlevel 1 goto :DEPENDENCY_ERROR
 
     >"%HASH_FILE%" echo(!CURRENT_HASH!
 
     echo [OK] Dependencies installed.
 )
 
-"%VENV_PY%" -c "import fastapi, uvicorn, pydantic"
+REM ============================================================
+REM VERIFY IMPORTANT PYTHON PACKAGES
+REM ============================================================
 
+"%VENV_PY%" -c "import fastapi, uvicorn, pydantic"
 if errorlevel 1 (
-    echo [INFO] Required packages missing.
-    echo [INFO] Reinstalling dependencies...
+    echo [INFO] Required packages missing. Reinstalling...
 
     "%VENV_PY%" -m pip install -r requirements.txt
 
-    if errorlevel 1 (
-        echo [ERROR] Dependency installation failed.
-        goto :FAILED
-    )
+    if errorlevel 1 goto :DEPENDENCY_ERROR
 
     "%VENV_PY%" -c "import fastapi, uvicorn, pydantic"
-
-    if errorlevel 1 goto :FAILED
+    if errorlevel 1 goto :DEPENDENCY_ERROR
 )
 
 echo [OK] Dependencies verified.
 echo.
 
 REM ============================================================
-REM 6. CHECK PHISHING ML MODEL
+REM 7. CHECK PHISHING ML MODEL
 REM ============================================================
 
-echo [6/9] Checking phishing ML model...
+echo [7/10] Checking phishing ML model...
 
 if exist "models\phishing_model.joblib" (
     echo [OK] Trained phishing model found.
@@ -254,57 +283,117 @@ echo [OK] Phishing model trained.
 echo.
 
 REM ============================================================
-REM 7. VERIFY BACKEND IMPORTS
+REM 8. VERIFY BACKEND ENGINES, SOC AND RESEARCH
 REM ============================================================
 
-echo [7/9] Checking backend engines...
+echo [8/10] Checking backend engines...
 
 "%VENV_PY%" -c "from backend import attackbox_engine, advanced_range; print('[OK] Training engines imported')"
 
-if errorlevel 1 (
-    echo [ERROR] Training engine import failed.
-    goto :FAILED
-)
+if errorlevel 1 goto :ENGINE_ERROR
 
-"%VENV_PY%" -c "from backend.api import siem, attack_chain, osint_graph, digital_twin, soc_copilot; print('[OK] SOC routers imported')"
+echo.
+echo [INFO] Checking Advanced SOC module imports...
 
-if errorlevel 1 (
-    echo [ERROR] SOC module import failed.
-    goto :FAILED
-)
+"%VENV_PY%" -c "from backend.api import siem, attack_chain, osint_graph, digital_twin, soc_copilot; print('[OK] SOC modules imported')"
 
-"%VENV_PY%" -c "from backend.main import app; print('[OK] FastAPI app imported')"
+if errorlevel 1 goto :SOC_IMPORT_ERROR
 
-if errorlevel 1 (
-    echo [ERROR] FastAPI application import failed.
-    goto :FAILED
-)
+echo.
+echo [INFO] Checking existing Research imports...
 
-echo [OK] Backend imports successful.
+"%VENV_PY%" -c "import backend.research_engine; import backend.research_routes; import backend.research_correlation; import backend.research_data_generator; import backend.research_ground_truth; import backend.research_history; import backend.research_llm; import backend.research_metrics; import backend.research_optimizer; import backend.research_prompts; import backend.research_statistics; print('[OK] Research modules imported')"
+
+if errorlevel 1 goto :RESEARCH_IMPORT_ERROR
+
+REM ============================================================
+REM SIEM ROUTER
+REM ============================================================
+
+echo.
+echo [INFO] Validating SIEM router...
+
+"%VENV_PY%" -c "from fastapi import APIRouter; from backend.api.siem import router; assert isinstance(router, APIRouter); print('[OK] SIEM router validated')"
+
+if errorlevel 1 goto :SIEM_ROUTER_ERROR
+
+REM ============================================================
+REM ATTACK CHAIN ROUTER
+REM ============================================================
+
+echo.
+echo [INFO] Validating Attack Chain router...
+
+"%VENV_PY%" -c "from fastapi import APIRouter; from backend.api.attack_chain import router; assert isinstance(router, APIRouter); print('[OK] Attack Chain router validated')"
+
+if errorlevel 1 goto :ATTACK_CHAIN_ERROR
+
+REM ============================================================
+REM OSINT GRAPH ROUTER
+REM ============================================================
+
+echo.
+echo [INFO] Validating OSINT router...
+
+"%VENV_PY%" -c "from fastapi import APIRouter; from backend.api.osint_graph import router; assert isinstance(router, APIRouter); print('[OK] OSINT router validated')"
+
+if errorlevel 1 goto :OSINT_ERROR
+
+REM ============================================================
+REM DIGITAL TWIN ROUTER
+REM ============================================================
+
+echo.
+echo [INFO] Validating Digital Twin router...
+
+"%VENV_PY%" -c "from fastapi import APIRouter; from backend.api.digital_twin import router; assert isinstance(router, APIRouter); print('[OK] Digital Twin router validated')"
+
+if errorlevel 1 goto :TWIN_ERROR
+
+REM ============================================================
+REM SOC COPILOT ROUTER
+REM ============================================================
+
+echo.
+echo [INFO] Validating SOC Copilot router...
+
+"%VENV_PY%" -c "from fastapi import APIRouter; from backend.api.soc_copilot import router; assert isinstance(router, APIRouter); print('[OK] SOC Copilot router validated')"
+
+if errorlevel 1 goto :COPILOT_ERROR
+
+REM ============================================================
+REM COMPLETE FASTAPI APPLICATION
+REM ============================================================
+
+echo.
+echo [INFO] Importing complete FastAPI application...
+
+"%VENV_PY%" -c "from backend.main import app; from fastapi import FastAPI; assert isinstance(app, FastAPI); print('[OK] FastAPI application imported')"
+
+if errorlevel 1 goto :FASTAPI_ERROR
+
+echo.
+echo [OK] Backend validation successful.
 echo.
 
 REM ============================================================
-REM 8. CHECK SERVER PORT
+REM 9. CHECK SERVER PORT
 REM ============================================================
 
-echo [8/9] Checking port %PORT%...
+echo [9/10] Checking port %PORT%...
 
 "%VENV_PY%" -c "import socket; s=socket.socket(); s.settimeout(2); result=s.connect_ex(('%HOST%',%PORT%)); s.close(); raise SystemExit(1 if result==0 else 0)"
 
-if errorlevel 1 (
-    echo [ERROR] Port %PORT% is already in use.
-    echo Stop the existing server and try again.
-    goto :FAILED
-)
+if errorlevel 1 goto :PORT_ERROR
 
 echo [OK] Port available.
 echo.
 
 REM ============================================================
-REM 9. START APPLICATION
+REM 10. START APPLICATION
 REM ============================================================
 
-echo [9/9] Starting CyberLab AI...
+echo [10/10] Starting CyberLab AI...
 
 echo.
 echo ============================================================
@@ -326,6 +415,9 @@ echo.
 echo Advanced Cyber Range:
 echo %BASE_URL%/api/range/catalog
 echo.
+echo Research modules:
+echo Existing backend research modules verified
+echo.
 echo Press CTRL+C to stop the server.
 echo ============================================================
 echo.
@@ -334,7 +426,7 @@ REM ============================================================
 REM OPEN BROWSER AFTER SERVER IS READY
 REM ============================================================
 
-start "" /min powershell -NoProfile -ExecutionPolicy Bypass -Command "$u='%BASE_URL%/docs'; for($i=0;$i -lt 45;$i++){try{$r=Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 2;if($r.StatusCode -eq 200){Start-Process '%BASE_URL%/';exit 0}}catch{};Start-Sleep -Seconds 1};exit 1"
+start "" /min powershell -NoProfile -ExecutionPolicy Bypass -Command "$u='%BASE_URL%/docs'; for($i=0;$i-lt 45;$i++){try{$r=Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 2;if($r.StatusCode -eq 200){Start-Process '%BASE_URL%/';exit 0}}catch{};Start-Sleep -Seconds 1};exit 1"
 
 REM ============================================================
 REM RUN FASTAPI SERVER
@@ -345,21 +437,97 @@ echo.
 
 "%VENV_PY%" -m uvicorn backend.main:app --host %HOST% --port %PORT%
 
-if errorlevel 1 (
-    echo [ERROR] CyberLab AI server exited with an error.
-    goto :FAILED
-)
+if errorlevel 1 goto :SERVER_ERROR
 
 echo.
 echo [INFO] Server stopped normally.
 goto :END
 
 REM ============================================================
-REM ERROR HANDLING
+REM ERROR HANDLERS
+REM ============================================================
+
+:VENV_ERROR
+echo.
+echo [ERROR] Virtual environment creation or validation failed.
+goto :FAILED
+
+:DEPENDENCY_ERROR
+echo.
+echo [ERROR] Dependency installation or verification failed.
+goto :FAILED
+
+:ENGINE_ERROR
+echo.
+echo [ERROR] Training engine import failed.
+goto :FAILED
+
+:SOC_IMPORT_ERROR
+echo.
+echo [ERROR] SOC module import failed.
+goto :FAILED
+
+:RESEARCH_IMPORT_ERROR
+echo.
+echo [ERROR] Existing Research module import failed.
+echo Check backend research modules and their imports.
+goto :FAILED
+
+:SIEM_ROUTER_ERROR
+echo.
+echo [ERROR] SIEM router validation failed.
+echo Check backend\api\siem.py
+goto :FAILED
+
+:ATTACK_CHAIN_ERROR
+echo.
+echo [ERROR] Attack Chain router validation failed.
+echo Check backend\api\attack_chain.py
+goto :FAILED
+
+:OSINT_ERROR
+echo.
+echo [ERROR] OSINT router validation failed.
+echo Check backend\api\osint_graph.py
+goto :FAILED
+
+:TWIN_ERROR
+echo.
+echo [ERROR] Digital Twin router validation failed.
+echo Check backend\api\digital_twin.py
+goto :FAILED
+
+:COPILOT_ERROR
+echo.
+echo [ERROR] SOC Copilot router validation failed.
+echo Check backend\api\soc_copilot.py
+goto :FAILED
+
+:FASTAPI_ERROR
+echo.
+echo [ERROR] Complete FastAPI application import failed.
+echo Review the Python traceback above.
+goto :FAILED
+
+:PORT_ERROR
+echo.
+echo [ERROR] Port %PORT% is already in use.
+echo Check whether another CyberLab AI server is running.
+echo.
+echo Run:
+echo netstat -ano ^| findstr :%PORT%
+goto :FAILED
+
+:SERVER_ERROR
+echo.
+echo [ERROR] CyberLab AI server exited with an error.
+goto :FAILED
+
+REM ============================================================
+REM STARTUP FAILED
 REM ============================================================
 
 :FAILED
-
 echo.
 echo ============================================================
 echo                   STARTUP FAILED
@@ -370,8 +538,11 @@ echo.
 pause
 exit /b 1
 
-:END
+REM ============================================================
+REM NORMAL EXIT
+REM ============================================================
 
+:END
 echo.
 echo Thank you for using CyberLab AI.
 pause

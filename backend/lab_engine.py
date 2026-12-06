@@ -930,14 +930,20 @@ V11_PLANS={
 "investigator":[["urlparse","host","dig","whois","tls-check"],["urlparse","dig","host","nslookup","reverse-dns"],["urlparse","whois","rdap","dig","host"],["urlparse","tls-check","cert","host","rdap"],["host","dig","ipinfo","reverse-dns","rdap"],["host","reverse-dns","ipinfo","dig","cert"],["urlparse","reputation","rdap","tls-check","correlate"],["urlparse","dig","rdap","ipinfo","tls-check","reputation","correlate"],["urlparse","dig","rdap","cert","reputation","correlate","reverse-dns"],["urlparse","dig","host","rdap","ipinfo","reverse-dns","tls-check","cert","reputation","correlate"]],
 "malware":[["ls","file","sha256sum","stat","strings"],["ls","sha256sum","stat","exiftool","file"],["file","strings","sha256sum","ioc","stat"],["file","pe-info","stat","strings","sha256sum"],["sha256sum","yara-scan","strings","ioc","file"],["strings","persistence","process-tree","ioc","stat"],["process-tree","strings","persistence","connections","ioc"],["ioc","connections","process-tree","sha256sum","yara-scan"],["file","sha256sum","strings","pe-info","yara-scan","process-tree","ioc"],["ls","file","sha256sum","stat","strings","exiftool","pe-info","yara-scan","process-tree","persistence","ioc","connections"]],
 "ransomware":[["alerts","hosts","process-tree","timeline","ioc"],["alerts","file-events","timeline","process-tree","ioc"],["process-tree","file-events","connections","timeline","ioc"],["alerts","shadow-status","file-events","timeline","backup-status"],["backup-status","shadow-status","scope","timeline","recovery-check"],["hosts","scope","connections","ioc","timeline"],["ioc","connections","process-tree","file-events","scope"],["alerts","scope","isolate","backup-status","recovery-check"],["hosts","alerts","process-tree","file-events","connections","ioc","scope","isolate"],["alerts","hosts","process-tree","file-events","timeline","connections","ioc","shadow-status","backup-status","scope","isolate","recovery-check"]]}
-def _v11_plan(module:str,number:int)->list[str]:
-    if module in V11_PLANS:return list(V11_PLANS[module][number-1])
-    pool=V10_COMMAND_POOLS[module];count=5 if number<=3 else 7 if number<=7 else 9;step=(number%4)+1;start=(number*3+sum(map(ord,module)))%len(pool);out=[];i=0
-    while len(out)<min(count,len(pool)):
-        c=pool[(start+i*step)%len(pool)]
-        if c not in out:out.append(c)
-        i+=1
-    return out
+def _v11_plan(module: str, number: int) -> list[str]:
+    """Build a finite, deterministic, nonrepeating lab command plan."""
+    if module not in V10_COMMAND_POOLS or not 1 <= number <= 10:
+        raise ValueError("Invalid module or lab number")
+    if module in V11_PLANS:
+        return list(V11_PLANS[module][number - 1])
+    pool = V10_COMMAND_POOLS[module]
+    count = 5 if number <= 3 else 7 if number <= 7 else 9
+    start = (number * 3 + sum(map(ord, module))) % len(pool)
+    # Rotating the complete pool guarantees termination even when the
+    # old step size and pool length had a common divisor.
+    rotated = pool[start:] + pool[:start]
+    return list(dict.fromkeys(rotated))[:count]
+
 def lab_tools(module:str,number:int)->list[str]:return _v11_plan(module,number)
 _v11_parse_base=parse_lab_id
 def parse_lab_id(lab_id:str)->Dict[str,Any]:
@@ -1086,6 +1092,7 @@ def execute_command(session_id:str,command:str)->Dict[str,Any]:
         ready=(s["briefing"] and s["target_loaded"] and all(x in s["investigated"] for x in _required(s)) and len(s["submitted"])>=_needed_tags(s))
         if not ready:return _response(s,"Report not ready. Complete the briefing, attach CyberBox, investigate the required evidence and submit the required Evidence IDs first.\n\n"+_case_status(s))
         first=not s["report_generated"];s["report_generated"]=True
+        s["completed"] = True
         sc=calculate_score(s)
         out=_report(s)
         if first:out+="\n\n[+] Investigation report generated.\n[+] Report objective completed."
@@ -1101,6 +1108,7 @@ def _public(s:Dict[str,Any])->Dict[str,Any]:
     d["next_command"]=_next_step(s)
     d["network_summary"]=(s.get("network") or {}).get("scope","CyberLab Private Range") if isinstance(s.get("network"),dict) else str(s.get("network") or "CyberLab Private Range")
     if s["lab_type"]!="challenge":
+        d["completed"] = bool(s["report_generated"])
         d["show_flag_submission"]=False
         if isinstance(d.get("flow"),dict):d["flow"]["show_flag"]=False
     return d
@@ -1131,3 +1139,26 @@ def catalog():
         'external_network_scanning': False,
     }
     return result
+
+
+# ============================================================
+# v15.1 compatibility and health metadata
+# ============================================================
+ENGINE_VERSION = "15.1.0"
+
+def health() -> Dict[str, Any]:
+    """Non-sensitive operational metadata for the lab engine."""
+    cleanup_sessions()
+    _learning_cleanup()
+    return {
+        "status": "ok",
+        "engine": "CyberLab AI Lab Engine",
+        "version": ENGINE_VERSION,
+        "modules": len(LAB_DATA),
+        "labs": len(LAB_DATA) * 10,
+        "active_lab_sessions": len(LAB_SESSIONS),
+        "active_learning_sessions": len(LEARNING_SESSIONS),
+        "simulation": True,
+        "host_shell_execution": False,
+        "external_network_scanning": False,
+    }

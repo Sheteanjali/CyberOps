@@ -1,1051 +1,463 @@
-# ============================================================
 
-# File Name: ml_predictor.py
+"""
+CyberLab AI - Trained ML Phishing Predictor
+===========================================
 
-# Project: AI-Powered Cybersecurity Simulator with
+File: backend/ml_predictor.py
+Version: 3.1.0
 
-#          OSINT-Based Phishing Detection
+Features:
+- Real inference from trained phishing model
+- Exact training feature order
+- Strict feature validation
+- Finite numeric input checks
+- Verified phishing class mapping
+- Probability validation
+- Model prediction and confidence
+- Explainable AI (XAI) integration
+- Model metadata and correlation interface
 
-#
+No synthetic, random or hardcoded predictions.
+"""
 
-# Description:
+from __future__ import annotations
 
-# Loads the actually trained phishing-detection model and
-
-# performs live ML inference using features extracted from
-
-# the URL entered by the user.
-
-#
-
-# No random, synthetic or hardcoded prediction is generated.
-
-# ============================================================
-
-
-
+import logging
+import math
 from pathlib import Path
-
-
+from typing import Any
 
 import joblib
-
 import numpy as np
 
 
+ENGINE_VERSION = "3.1.0"
 
-
-
-# ============================================================
-
-# MODEL PATH
-
-# ============================================================
-
-
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 
-
-
-MODEL_PATH = (
-
-    ROOT
-
-    / "models"
-
-    / "phishing_model.joblib"
-
-)
-
-
-
+MODEL_PATH = ROOT / "models" / "phishing_model.joblib"
 
 
 # ============================================================
-
-# VERIFY MODEL EXISTS
-
-# ============================================================
-
-
-
-if not MODEL_PATH.exists():
-
-
-
-    raise RuntimeError(
-
-        "Trained phishing model not found at: "
-
-        f"{MODEL_PATH}. "
-
-        "Run: python -m backend.train_model"
-
-    )
-
-
-
-
-
-# ============================================================
-
 # LOAD TRAINED MODEL
-
 # ============================================================
 
-
+if not MODEL_PATH.is_file():
+    raise RuntimeError(
+        f"Trained phishing model not found: {MODEL_PATH}. "
+        "Run: python -m backend.train_model"
+    )
 
 try:
-
-
-
-    SAVED_MODEL = joblib.load(
-
-        MODEL_PATH
-
-    )
-
-
-
+    SAVED_MODEL = joblib.load(MODEL_PATH)
 except Exception as exc:
-
-
-
+    logger.exception("Failed to load phishing model")
     raise RuntimeError(
-
-        "Unable to load trained phishing model. "
-
-        f"Reason: {exc}"
-
+        f"Unable to load trained phishing model: {exc}"
     ) from exc
 
 
-
-
-
-# ============================================================
-
-# VALIDATE SAVED MODEL PACKAGE
-
-# ============================================================
-
-
-
-if not isinstance(
-
-    SAVED_MODEL,
-
-    dict
-
-):
-
-
-
+if not isinstance(SAVED_MODEL, dict):
     raise RuntimeError(
-
-        "Invalid phishing model file. "
-
-        "Expected a saved model dictionary."
-
+        "Invalid phishing model package: expected a dictionary."
     )
-
-
-
-
 
 if "model" not in SAVED_MODEL:
-
-
-
     raise RuntimeError(
-
-        "Invalid model file: "
-
-        "'model' entry is missing."
-
+        "Invalid phishing model package: 'model' is missing."
     )
-
-
-
-
 
 if "features" not in SAVED_MODEL:
-
-
-
     raise RuntimeError(
-
-        "Invalid model file: "
-
-        "'features' entry is missing."
-
+        "Invalid phishing model package: 'features' is missing."
     )
 
-
-
-
-
-MODEL = SAVED_MODEL[
-
-    "model"
-
-]
-
-
-
-FEATURES = SAVED_MODEL[
-
-    "features"
-
-]
-
-
-
+MODEL = SAVED_MODEL["model"]
+FEATURES = SAVED_MODEL["features"]
+MODEL_TYPE = type(MODEL).__name__
 
 
 # ============================================================
-
-# MODEL INFORMATION
-
+# VALIDATE TRAINED MODEL
 # ============================================================
 
-
-
-MODEL_TYPE = type(
-
-    MODEL
-
-).__name__
-
-
-
-
-
-# ============================================================
-
-# VERIFY MODEL CAPABILITIES
-
-# ============================================================
-
-
-
-if not hasattr(
-
-    MODEL,
-
-    "predict"
-
-):
-
-
-
+if not hasattr(MODEL, "predict"):
     raise RuntimeError(
-
-        "Loaded ML model does not support prediction."
-
+        "The trained model does not support predict()."
     )
 
-
-
-
-
-if not hasattr(
-
-    MODEL,
-
-    "predict_proba"
-
-):
-
-
-
+if not hasattr(MODEL, "predict_proba"):
     raise RuntimeError(
-
-        "Loaded ML model does not support "
-
-        "probability prediction."
-
+        "The trained model does not support predict_proba()."
     )
 
+if not isinstance(FEATURES, (list, tuple)):
+    raise RuntimeError(
+        "Saved model features must be a list or tuple."
+    )
 
+if not FEATURES:
+    raise RuntimeError(
+        "The trained model has no saved feature names."
+    )
 
-
-
-# ============================================================
-
-# FEATURE VALIDATION
-
-# ============================================================
-
-
-
-def _validate_features(
-
-    features
-
+if not all(
+    isinstance(name, str) and name.strip()
+    for name in FEATURES
 ):
+    raise RuntimeError(
+        "Saved model contains invalid feature names."
+    )
+
+if len(set(FEATURES)) != len(FEATURES):
+    raise RuntimeError(
+        "Saved model contains duplicate feature names."
+    )
+
+FEATURES = tuple(FEATURES)
 
 
+# ============================================================
+# CLASS MAPPING
+# ============================================================
 
-    if not isinstance(
+def _get_class_labels() -> list[Any]:
+    classes = getattr(MODEL, "classes_", None)
 
-        features,
-
-        dict
-
-    ):
-
-
-
-        raise ValueError(
-
-            "URL features must be supplied "
-
-            "as a dictionary."
-
+    if classes is None:
+        raise RuntimeError(
+            "The trained classifier does not expose class labels."
         )
 
-
-
-
-
-    # --------------------------------------------------------
-
-    # Never silently replace missing ML features with zero.
-
-    # Training and prediction must use the same features.
-
-    # --------------------------------------------------------
-
-
-
-    missing_features = [
-
-
-
-        name
-
-
-
-        for name in FEATURES
-
-
-
-        if name not in features
-
+    labels = [
+        value.item()
+        if isinstance(value, np.generic)
+        else value
+        for value in classes
     ]
 
+    if len(labels) != 2:
+        raise RuntimeError(
+            "Expected a binary phishing classifier with "
+            "classes 0 and 1."
+        )
+
+    if set(labels) != {0, 1}:
+        raise RuntimeError(
+            "Unexpected model labels. Expected "
+            "0 = legitimate and 1 = phishing."
+        )
+
+    return labels
 
 
+CLASS_LABELS = _get_class_labels()
+PHISHING_CLASS_INDEX = CLASS_LABELS.index(1)
 
 
-    if missing_features:
+def _get_phishing_class_index() -> int:
+    """Retained for backward compatibility."""
+    return PHISHING_CLASS_INDEX
 
 
+# ============================================================
+# FEATURE VALIDATION
+# ============================================================
 
+def _validate_features(features: Any) -> None:
+    if not isinstance(features, dict):
         raise ValueError(
+            "URL features must be supplied as a dictionary."
+        )
 
+    missing = [
+        name for name in FEATURES
+        if name not in features
+    ]
+
+    if missing:
+        raise ValueError(
             "ML prediction cannot continue because "
-
-            "required feature(s) are missing: "
-
-            + ", ".join(
-
-                missing_features
-
-            )
-
+            "required features are missing: "
+            + ", ".join(missing)
         )
 
 
-
-
-
-# ============================================================
-
-# CONVERT FEATURE VALUES
-
-# ============================================================
-
-
-
-def _build_feature_vector(
-
-    features
-
-):
-
-
+def _build_feature_vector(features: dict) -> np.ndarray:
+    _validate_features(features)
 
     values = []
 
-
-
-
-
     for name in FEATURES:
+        value = features[name]
 
-
-
-        value = features[
-
-            name
-
-        ]
-
-
-
-
-
-        # Python bool -> ML numeric value
-
-        if isinstance(
-
-            value,
-
-            bool
-
-        ):
-
-
-
-            value = int(
-
-                value
-
-            )
-
-
-
-
+        if isinstance(value, bool):
+            value = int(value)
 
         try:
-
-
-
-            number = float(
-
-                value
-
-            )
-
-
-
-        except (
-
-            TypeError,
-
-            ValueError
-
-        ) as exc:
-
-
-
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(
-
-                f"Feature '{name}' contains "
-
-                f"an invalid numeric value: {value}"
-
+                f"Feature '{name}' contains an invalid "
+                "numeric value."
             ) from exc
 
-
-
-
-
-        # Reject NaN / infinity
-
-        if not np.isfinite(
-
-            number
-
-        ):
-
-
-
+        if not math.isfinite(number):
             raise ValueError(
-
-                f"Feature '{name}' contains "
-
-                "NaN or infinity."
-
+                f"Feature '{name}' contains NaN or infinity."
             )
 
+        values.append(number)
 
-
-
-
-        values.append(
-
-            number
-
-        )
-
-
-
-
-
-    return np.asarray(
-
-        [values],
-
-        dtype=np.float64
-
-    )
-
-
-
+    return np.asarray([values], dtype=np.float64)
 
 
 # ============================================================
-
-# FIND PHISHING CLASS
-
+# PROBABILITY VALIDATION
 # ============================================================
 
-
-
-def _get_phishing_class_index():
-
-
-
-    """
-
-    Our training convention must be:
-
-
-
-        0 = legitimate
-
-        1 = phishing
-
-
-
-    Find the actual probability column belonging to class 1.
-
-    """
-
-
-
-    classes = getattr(
-
-        MODEL,
-
-        "classes_",
-
-        None
-
-    )
-
-
-
-
-
-    if classes is None:
-
-
-
-        raise RuntimeError(
-
-            "The trained classifier does not expose "
-
-            "its class labels."
-
-        )
-
-
-
-
-
-    class_list = list(
-
-        classes
-
-    )
-
-
-
-
-
-    if 1 not in class_list:
-
-
-
-        raise RuntimeError(
-
-            "The trained model does not contain "
-
-            "phishing class 1. Check dataset label mapping."
-
-        )
-
-
-
-
-
-    return class_list.index(
-
-        1
-
-    )
-
-
-
-
-
-# ============================================================
-
-# LIVE ML PREDICTION
-
-# ============================================================
-
-
-
-def predict(
-
-    features
-
-):
-
-
-
-    # --------------------------------------------------------
-
-    # Validate incoming real URL features
-
-    # --------------------------------------------------------
-
-
-
-    _validate_features(
-
-        features
-
-    )
-
-
-
-
-
-    # --------------------------------------------------------
-
-    # Build feature vector using EXACT training feature order
-
-    # --------------------------------------------------------
-
-
-
-    x = _build_feature_vector(
-
-        features
-
-    )
-
-
-
-
-
-    # --------------------------------------------------------
-
-    # Run actual trained classifier
-
-    # --------------------------------------------------------
-
-
-
+def _validated_probabilities(raw: Any) -> np.ndarray:
     try:
-
-
-
-        probabilities = (
-
-            MODEL.predict_proba(
-
-                x
-
-            )[0]
-
-        )
-
-
-
-
-
-        raw_prediction = (
-
-            MODEL.predict(
-
-                x
-
-            )[0]
-
-        )
-
-
-
-    except Exception as exc:
-
-
-
+        probabilities = np.asarray(raw, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
         raise RuntimeError(
-
-            "ML inference failed. "
-
-            "The trained model may not match "
-
-            f"the current URL features. Reason: {exc}"
-
+            "The trained model returned invalid probabilities."
         ) from exc
 
-
-
-
-
-    # --------------------------------------------------------
-
-    # Find actual phishing probability
-
-    # --------------------------------------------------------
-
-
-
-    phishing_index = (
-
-        _get_phishing_class_index()
-
-    )
-
-
-
-
-
-    probability = float(
-
-        probabilities[
-
-            phishing_index
-
-        ]
-
-    )
-
-
-
-
-
-    probability = max(
-
-        0.0,
-
-        min(
-
-            1.0,
-
-            probability
-
+    if probabilities.shape != (1, len(CLASS_LABELS)):
+        raise RuntimeError(
+            "The trained model returned an unexpected "
+            "probability array shape."
         )
 
-    )
-
-
-
-
-
-    probability_percent = round(
-
-        probability * 100,
-
-        2
-
-    )
-
-
-
-
-
-    # --------------------------------------------------------
-
-    # Actual classifier prediction
-
-    # --------------------------------------------------------
-
-
-
-    prediction = int(
-
-        raw_prediction
-
-    )
-
-
-
-
-
-    # --------------------------------------------------------
-
-    # Human-readable interpretation
-
-    #
-
-    # This does NOT replace model prediction.
-
-    # It only explains probability to the user.
-
-    # --------------------------------------------------------
-
-
-
-    if probability >= 0.70:
-
-
-
-        label = (
-
-            "Likely Phishing"
-
+    if not np.all(np.isfinite(probabilities)):
+        raise RuntimeError(
+            "The trained model returned NaN or infinite "
+            "probabilities."
         )
 
-
-
-    elif probability >= 0.40:
-
-
-
-        label = (
-
-            "Suspicious"
-
+    if np.any(probabilities < -1e-8) or np.any(
+        probabilities > 1 + 1e-8
+    ):
+        raise RuntimeError(
+            "The trained model returned probabilities "
+            "outside the range 0 to 1."
         )
 
-
-
-    else:
-
-
-
-        label = (
-
-            "Likely Benign"
-
+    if not np.isclose(
+        float(probabilities[0].sum()),
+        1.0,
+        atol=1e-6,
+    ):
+        raise RuntimeError(
+            "The trained model returned probabilities "
+            "that do not sum to 1."
         )
 
+    return probabilities[0]
 
 
+# ============================================================
+# REAL ML PREDICTION
+# ============================================================
 
+def predict(features: dict) -> dict[str, Any]:
+    """
+    Run the actual trained phishing classifier.
 
-    # --------------------------------------------------------
+    Existing response keys are preserved for
+    compatibility with main.py and frontend code.
+    """
 
-    # Confidence
+    x = _build_feature_vector(features)
 
-    # --------------------------------------------------------
+    try:
+        raw_probabilities = MODEL.predict_proba(x)
+        raw_predictions = MODEL.predict(x)
+    except Exception as exc:
+        logger.exception("Phishing model inference failed")
+        raise RuntimeError(
+            "ML inference failed. Check that the saved "
+            "model and URL feature extractor are compatible."
+        ) from exc
 
-
-
-    confidence = max(
-
-        probability,
-
-        1.0 - probability
-
+    probabilities = _validated_probabilities(
+        raw_probabilities
     )
 
-
-
-
-
-    confidence_percent = round(
-
-        confidence * 100,
-
-        2
-
-    )
-
-
-
-
-
-    # --------------------------------------------------------
-
-    # Prediction class
-
-    # --------------------------------------------------------
-
-
-
-    if prediction == 1:
-
-
-
-        predicted_class = (
-
-            "Phishing"
-
-        )
-
-
-
-    else:
-
-
-
-        predicted_class = (
-
-            "Legitimate"
-
-        )
-
-
-
-
-
-    # ========================================================
-
-    # FINAL REAL ML RESULT
-
-    # ========================================================
-
-
-
-    return {
-
-
-
-        "phishing_probability":
-
-            probability_percent,
-
-
-
-        "legitimate_probability":
-
-            round(
-
-                (
-
-                    1.0
-
-                    - probability
-
-                )
-
-                * 100,
-
-                2
-
-            ),
-
-
-
-        "prediction":
-
-            prediction,
-
-
-
-        "predicted_class":
-
-            predicted_class,
-
-
-
-        "model_label":
-
-            label,
-
-
-
-        "confidence":
-
-            confidence_percent,
-
-
-
-        "model_type":
-
-            MODEL_TYPE,
-
-
-
-        "feature_count":
-
-            len(
-
-                FEATURES
-
-            ),
-
-
-
-        "features_used":
-
-            list(
-
-                FEATURES
-
-            ),
-
-
-
-        "model_loaded":
-
-            True,
-
-
-
-        "model_file":
-
-            MODEL_PATH.name,
-
-
-
-        "prediction_source":
-
-            (
-
-                "Live inference from trained "
-
-                "phishing detection model"
-
+    try:
+        prediction_values = np.asarray(
+            raw_predictions
+        ).reshape(-1)
+
+        if len(prediction_values) != 1:
+            raise ValueError(
+                "Unexpected prediction array length."
             )
 
+        prediction = int(prediction_values[0])
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise RuntimeError(
+            "The trained model returned an invalid class."
+        ) from exc
+
+    if prediction not in (0, 1):
+        raise RuntimeError(
+            "The trained model predicted an unknown class."
+        )
+
+    phishing_probability = float(
+        probabilities[PHISHING_CLASS_INDEX]
+    )
+
+    legitimate_probability = float(
+        probabilities[CLASS_LABELS.index(0)]
+    )
+
+    confidence = float(
+        probabilities[CLASS_LABELS.index(prediction)]
+    )
+
+    if phishing_probability >= 0.70:
+        model_label = "Likely Phishing"
+    elif phishing_probability >= 0.40:
+        model_label = "Suspicious"
+    else:
+        model_label = "Likely Benign"
+
+    return {
+        "phishing_probability": round(
+            phishing_probability * 100, 2
+        ),
+        "legitimate_probability": round(
+            legitimate_probability * 100, 2
+        ),
+        "prediction": prediction,
+        "predicted_class": (
+            "Phishing"
+            if prediction == 1
+            else "Legitimate"
+        ),
+        "model_label": model_label,
+        "confidence": round(confidence * 100, 2),
+        "model_type": MODEL_TYPE,
+        "feature_count": len(FEATURES),
+        "features_used": list(FEATURES),
+        "model_loaded": True,
+        "model_file": MODEL_PATH.name,
+        "prediction_source": (
+            "Live inference from trained "
+            "phishing detection model"
+        ),
     }
 
 
+# ============================================================
+# EXPLAINABLE AI
+# ============================================================
 
-# Advanced XAI helper
-
-def explain_prediction(features,top_n=10):
-
-    from .model_explainability import explain
+def explain_prediction(
+    features: dict,
+    top_n: int = 10,
+):
+    """
+    Explain the actual trained model prediction
+    using the existing XAI service.
+    """
 
     _validate_features(features)
 
-    return explain(MODEL,FEATURES,features,top_n)
+    # Validate numeric inputs before invoking XAI.
+    _build_feature_vector(features)
 
+    if isinstance(top_n, bool) or not isinstance(top_n, int):
+        raise ValueError("top_n must be an integer.")
+
+    if not 1 <= top_n <= len(FEATURES):
+        raise ValueError(
+            f"top_n must be between 1 and {len(FEATURES)}."
+        )
+
+    from .model_explainability import explain
+
+    return explain(
+        MODEL,
+        FEATURES,
+        features,
+        top_n,
+    )
 
 
 # ============================================================
-
-# ADVANCED MODEL INTELLIGENCE INTERFACE - v3.0
-
+# MODEL METADATA
 # ============================================================
 
-ENGINE_VERSION="3.0.0"
+def model_metadata() -> dict[str, Any]:
+    return {
+        "engine_version": ENGINE_VERSION,
+        "model_type": MODEL_TYPE,
+        "model_file": MODEL_PATH.name,
+        "feature_count": len(FEATURES),
+        "features": list(FEATURES),
+        "classes": list(CLASS_LABELS),
+        "supports_probability": True,
+        "loaded": True,
+    }
 
-def model_metadata():
 
-    classes=getattr(MODEL,"classes_",None)
+# ============================================================
+# SOC CORRELATION INTERFACE
+# ============================================================
 
-    return {"engine_version":ENGINE_VERSION,"model_type":MODEL_TYPE,"model_file":MODEL_PATH.name,"feature_count":len(FEATURES),"features":list(FEATURES),"classes":list(classes) if classes is not None else None,"supports_probability":hasattr(MODEL,"predict_proba"),"loaded":True}
+def correlation_view(result: dict | None) -> dict[str, Any]:
+    """
+    Convert a prediction result into the existing
+    SOC correlation response structure.
+    """
 
-def correlation_view(result):
+    if result is None:
+        result = {}
 
-    result=result or {}
+    if not isinstance(result, dict):
+        raise ValueError(
+            "ML correlation result must be a dictionary."
+        )
 
-    return {"engine":"ml_predictor","engine_version":ENGINE_VERSION,"available":bool(result.get("model_loaded")),"prediction":result.get("prediction"),"predicted_class":result.get("predicted_class"),"phishing_probability":result.get("phishing_probability"),"legitimate_probability":result.get("legitimate_probability"),"confidence":result.get("confidence"),"model_label":result.get("model_label"),"model_type":result.get("model_type"),"feature_count":result.get("feature_count"),"prediction_source":result.get("prediction_source")}
+    return {
+        "engine": "ml_predictor",
+        "engine_version": ENGINE_VERSION,
+        "available": result.get("model_loaded") is True,
+        "prediction": result.get("prediction"),
+        "predicted_class": result.get("predicted_class"),
+        "phishing_probability": result.get(
+            "phishing_probability"
+        ),
+        "legitimate_probability": result.get(
+            "legitimate_probability"
+        ),
+        "confidence": result.get("confidence"),
+        "model_label": result.get("model_label"),
+        "model_type": result.get("model_type"),
+        "feature_count": result.get("feature_count"),
+        "prediction_source": result.get(
+            "prediction_source"
+        ),
+    }
 
-def capabilities():
 
-    return {"engine_version":ENGINE_VERSION,"live_model_inference":True,"synthetic_predictions":False,"strict_feature_validation":True,"xai":True,"correlation_ready":True}
+# ============================================================
+# ENGINE CAPABILITIES
+# ============================================================
+
+def capabilities() -> dict[str, Any]:
+    return {
+        "engine_version": ENGINE_VERSION,
+        "live_model_inference": True,
+        "synthetic_predictions": False,
+        "strict_feature_validation": True,
+        "xai": True,
+        "correlation_ready": True,
+        "model_loaded": True,
+    }

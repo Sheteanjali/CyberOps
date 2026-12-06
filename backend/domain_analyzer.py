@@ -2,7 +2,7 @@
 # ============================================================
 # File: backend/domain_analyzer.py
 # Project: CyberLab AI
-# Version: 4.0.0
+# Version: 4.1.0
 #
 # Advanced Passive Domain Intelligence Engine
 #
@@ -47,7 +47,7 @@ import dns.exception
 import tldextract
 
 
-ENGINE_VERSION = "4.0.0"
+ENGINE_VERSION = "4.1.0"
 
 RDAP_BASE_URL = "https://rdap.org/domain/"
 REQUEST_TIMEOUT = 8
@@ -63,7 +63,7 @@ CACHE_TTL = 300
 CACHE_MAX_ITEMS = 256
 
 USER_AGENT = (
-    "CyberLab-AI/4.0 "
+    "CyberLab-AI/4.1 "
     "Passive-Domain-Intelligence"
 )
 
@@ -223,8 +223,6 @@ def _unicode_scripts(value):
 
 
 def _normalize_domain(host):
-    original = str(host or "").strip()
-
     result = {
         "input_host": None,
         "registered_domain": None,
@@ -235,98 +233,80 @@ def _normalize_domain(host):
         "unicode_host": None,
         "unicode_scripts": [],
         "mixed_scripts": False,
-        "error": None
+        "error": None,
     }
 
+    if not isinstance(host, str):
+        result["error"] = "Domain must be a string."
+        return result
+
+    original = host.strip()
     if not original:
         result["error"] = "Domain is empty."
         return result
 
     try:
-        # Accept either a hostname or an HTTP(S) URL.
         if "://" in original:
             parsed = urlsplit(original)
-
             if parsed.scheme.lower() not in ("http", "https"):
                 raise ValueError("Only HTTP/HTTPS URLs are supported.")
-
+            if parsed.username is not None or parsed.password is not None:
+                raise ValueError("Credential-bearing URLs are not supported.")
+            _ = parsed.port  # Validate malformed ports.
             value = parsed.hostname or ""
         else:
-            # Do not silently accept paths, credentials or ports.
-            if any(x in original for x in ("/", "?", "#", "@")):
-                raise ValueError(
-                    "Provide a hostname or a complete HTTP/HTTPS URL."
-                )
+            if any(character in original for character in ("/", "?", "#", "@", ":")):
+                raise ValueError("Provide a hostname or complete HTTP/HTTPS URL.")
             value = original
 
         value = value.strip().rstrip(".").lower()
-
         if not value:
             raise ValueError("Hostname is missing.")
-
-        if any(
-            ord(char) < 33 or ord(char) == 127
-            for char in value
-        ):
+        if len(value) > 1024:
+            raise ValueError("Hostname input is too long.")
+        if any(ord(character) < 33 or ord(character) == 127 for character in value):
             raise ValueError("Invalid hostname characters.")
 
         result["input_host"] = value
-
         try:
             ipaddress.ip_address(value.strip("[]"))
+        except ValueError:
+            pass
+        else:
             result["is_ip"] = True
-            raise ValueError(
-                "IP address supplied. Domain RDAP is not applicable."
-            )
-        except ValueError as exc:
-            if result["is_ip"]:
-                raise exc
+            raise ValueError("IP address supplied. Domain RDAP is not applicable.")
 
         ascii_host = value.encode("idna").decode("ascii").lower()
-
         if len(ascii_host) > MAX_HOST_LENGTH:
             raise ValueError("Hostname exceeds maximum length.")
-
         labels = ascii_host.split(".")
-
         if any(
-            not label
-            or len(label) > 63
+            not label or len(label) > 63
             or not re.fullmatch(r"[a-z0-9-]+", label)
-            or label.startswith("-")
-            or label.endswith("-")
+            or label.startswith("-") or label.endswith("-")
             for label in labels
         ):
             raise ValueError("Invalid DNS hostname.")
 
         extracted = TLD_EXTRACT(ascii_host)
-
         if not extracted.domain or not extracted.suffix:
-            raise ValueError(
-                "No recognized public suffix or registrable domain."
-            )
+            raise ValueError("No recognized public suffix or registrable domain.")
 
-        registered = (
-            extracted.domain + "." + extracted.suffix
-        )
-
+        registered = extracted.domain + "." + extracted.suffix
         unicode_host = ascii_host.encode("ascii").decode("idna")
         scripts = _unicode_scripts(unicode_host)
-
         result.update({
             "input_host": ascii_host,
             "registered_domain": registered,
             "subdomain": extracted.subdomain or None,
             "suffix": extracted.suffix,
-            "is_idn": "xn--" in ascii_host,
+            "is_idn": any(label.startswith("xn--") for label in labels),
             "unicode_host": unicode_host,
             "unicode_scripts": scripts,
-            "mixed_scripts": len(scripts) > 1
+            "mixed_scripts": len(scripts) > 1,
         })
-
     except (ValueError, UnicodeError) as exc:
         result["error"] = str(exc)
-
     return result
 
 
@@ -1162,9 +1142,11 @@ def analyze_domain(host, use_cache=True):
         )
 
     domain = normalization["registered_domain"]
+    # Host-specific Unicode indicators must not be reused across subdomains.
+    cache_key = normalization["input_host"]
 
     if use_cache:
-        cached = _cache_get(domain)
+        cached = _cache_get(cache_key)
 
         if cached is not None:
             cached["input_host"] = normalization["input_host"]
@@ -1415,7 +1397,7 @@ def analyze_domain(host, use_cache=True):
 
     if use_cache:
         _cache_set(
-            domain,
+            cache_key,
             result
         )
 
@@ -1427,40 +1409,32 @@ def analyze_domain(host, use_cache=True):
 # ============================================================
 
 def analyze_domains(domains, use_cache=True, max_items=50):
-    """
-    Analyze multiple domains.
-
-    Intended for controlled investigation batches.
-    """
-
-    if isinstance(domains, str):
-        raise TypeError(
-            "domains must be an iterable of domain strings."
-        )
+    """Analyze a bounded batch; individual failures do not abort it."""
+    if isinstance(domains, (str, bytes)):
+        raise TypeError("domains must be an iterable of domain strings.")
+    if isinstance(max_items, bool) or not isinstance(max_items, int):
+        raise ValueError("max_items must be an integer.")
+    if not 1 <= max_items <= 50:
+        raise ValueError("max_items must be between 1 and 50.")
+    try:
+        iterator = iter(domains)
+    except TypeError as exc:
+        raise TypeError("domains must be iterable.") from exc
 
     results = []
-
-    for index, domain in enumerate(domains):
+    for index, domain in enumerate(iterator):
         if index >= max_items:
             break
-
         try:
-            results.append(
-                analyze_domain(
-                    domain,
-                    use_cache=use_cache
-                )
-            )
-
+            results.append(analyze_domain(domain, use_cache=use_cache))
         except Exception as exc:
             results.append({
-                "domain": str(domain),
-                "error": (
-                    "Analysis failed: "
-                    + type(exc).__name__
-                )
+                "domain": str(domain)[:253],
+                "lookup_performed": False,
+                "rdap_found": False,
+                "error": "Analysis failed: " + type(exc).__name__,
+                "engine_version": ENGINE_VERSION,
             })
-
     return results
 
 

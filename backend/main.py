@@ -10,7 +10,7 @@
 
 #
 
-# Version: 11.0.0
+# Version: 11.1.0
 
 #
 
@@ -57,18 +57,23 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from pathlib import Path
+import ipaddress
+import socket
 
-from uuid import uuid4
 
 from typing import Any, Dict, List, Optional
+import logging
+import math
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, UploadFile, File, Form
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
+
+from sqlalchemy import select
 
 # ============================================================
 
@@ -102,6 +107,8 @@ from .case_engine import (
 
     list_cases,
 
+    add_evidence,
+
     add_note,
 
     attach_analysis,
@@ -118,7 +125,19 @@ from .case_engine import (
 
     capabilities as case_capabilities,
 
+    search_cases,
+
+    update_status,
+
+    set_severity,
+
+    assign_case,
+
 )
+
+from .services import siem_engine
+from .services import evidence_manager
+from .services import incident_response
 
 # ============================================================
 
@@ -155,6 +174,8 @@ from .lab_engine import (
 # PROJECT PATHS
 
 # ============================================================
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -200,7 +221,7 @@ app = FastAPI(
 
     ),
 
-    version="11.0.0"
+    version="11.1.0"
 
 )
 
@@ -241,11 +262,16 @@ class AnalyzeRequest(BaseModel):
         max_length=2048,
 
         description=(
-
             "Suspicious HTTP/HTTPS URL to investigate"
-
         )
+    )
 
+    external_enrichment_consent: bool = Field(
+        default=False,
+        description=(
+            "Explicit consent to passive external DNS/RDAP/TLS/"
+            "threat-intelligence enrichment"
+        ),
     )
 
 # ============================================================
@@ -1134,69 +1160,60 @@ def safe_execute(
 
 # ============================================================
 
+# PUBLIC DESTINATION VALIDATION
+
+# ============================================================
+
+def validate_public_destination(host: str) -> list[str]:
+    """Resolve a hostname and reject destinations outside public address scope."""
+    if not isinstance(host, str) or not host.strip():
+        raise ValueError("A valid hostname is required.")
+
+    try:
+        records = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError("Hostname could not be resolved safely.") from exc
+
+    addresses = []
+    for record in records:
+        value = str(record[4][0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if not address.is_global:
+            raise ValueError(
+                "The destination resolves to a private, loopback, "
+                "reserved or link-local address."
+            )
+        normalized = str(address)
+        if normalized not in addresses:
+            addresses.append(normalized)
+
+    if not addresses:
+        raise ValueError("No public IP address was resolved.")
+    return addresses
+
 # ML PROBABILITY NORMALIZATION
 
 # ============================================================
 
-def get_ml_probability(
+def get_ml_probability(ml_data: Dict[str, Any]) -> float:
+    """Normalize an explicitly reported model probability to [0, 1].
 
-    ml_data
-
-):
-
+    Invalid or missing predictions are errors, never silently treated as 0%.
     """
-
-    Convert model probability to 0.0 - 1.0.
-
-    Supports predictor output in either format:
-
-    84.5
-
-    or
-
-    0.845
-
-    """
-
-    value = ml_data.get(
-
-        "phishing_probability",
-
-        0
-
-    )
-
+    if not isinstance(ml_data, dict) or "phishing_probability" not in ml_data:
+        raise RuntimeError("ML predictor did not return phishing_probability")
     try:
-
-        value = float(value)
-
-    except (
-
-        TypeError,
-
-        ValueError
-
-    ):
-
-        return 0.0
-
+        value = float(ml_data["phishing_probability"])
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("ML predictor returned a nonnumeric probability") from exc
+    if not math.isfinite(value) or value < 0 or value > 100:
+        raise RuntimeError("ML predictor returned an out-of-range probability")
     if value > 1:
-
-        value = value / 100.0
-
-    return max(
-
-        0.0,
-
-        min(
-
-            1.0,
-
-            value
-
-        )
-
-    )
+        value /= 100.0
+    return value
 
 # ============================================================
 
@@ -1902,7 +1919,7 @@ def health():
 
         "version":
 
-            "11.0.0",
+            "11.1.0",
 
         "backend":
 
@@ -1940,6 +1957,126 @@ def health():
 
 # ============================================================
 
+def _replay_phishing_analysis(event):
+    payload = event.get("raw_payload") or {}
+    case_id = event.get("case_id")
+    if not case_id:
+        raise RuntimeError(
+            "The idempotent analysis record has no linked case."
+        )
+
+    case_data = get_case(case_id)
+    if case_data is None:
+        raise RuntimeError(
+            "The idempotent analysis case could not be loaded."
+        )
+
+    evidence_id = payload.get("analysis_evidence_id")
+    evidence_record = next(
+        (
+            item
+            for item in case_data.get("evidence", [])
+            if item.get("evidence_id") == evidence_id
+        ),
+        None,
+    )
+    if evidence_record is None or not isinstance(
+        evidence_record.get("value"), dict
+    ):
+        raise RuntimeError(
+            "The idempotent analysis evidence could not be loaded."
+        )
+
+    analysis = evidence_record["value"]
+    url_data = analysis.get("url_analysis") or {}
+    risk_data = analysis.get("risk") or {}
+    ml_data = analysis.get("machine_learning") or {}
+    correlation_data = analysis.get("evidence_correlation") or {}
+    ai_data = analysis.get("ai_analysis") or {}
+    alerts = siem_engine.list_alerts(
+        limit=100,
+        case_id=case_id,
+        event_id=event.get("id"),
+    )
+    graph = analysis.get("relationship_graph")
+    analysis_status = analysis.get("analysis_status") or {}
+
+    return {
+        "duplicate_request": True,
+        "investigation": {
+            "case_id": case_id,
+            "started_at": case_data.get("created_at"),
+            "completed_at": payload.get("analysis_completed_at"),
+            "processing_seconds": 0,
+            "analysis_type": "Passive defensive phishing investigation",
+            "backend_version": "11.1.0",
+            "idempotent_replay": True,
+        },
+        "url": {
+            "original": case_data.get("target"),
+            "normalized": url_data.get("normalized_url"),
+            "host": url_data.get("host"),
+            "registered_domain": url_data.get("registered_domain"),
+            "scheme": url_data.get("scheme"),
+        },
+        "url_analysis": url_data,
+        "osint": analysis.get("osint"),
+        "domain": analysis.get("domain"),
+        "ssl": analysis.get("ssl"),
+        "threat_intelligence": analysis.get("threat_intelligence"),
+        "machine_learning": ml_data,
+        "risk": risk_data,
+        "ai_analysis": ai_data,
+        "xai": analysis.get("xai"),
+        "evidence_correlation": correlation_data,
+        "relationship_graph": graph,
+        "case": {
+            "case_id": case_id,
+            "status": case_data.get("status"),
+            "severity": case_data.get("severity"),
+            "evidence_fingerprint": case_data.get("evidence_fingerprint"),
+            "graph_fingerprint": (graph or {}).get("graph_fingerprint"),
+            "relationship_graph_available": bool(graph),
+            "statistics": case_data.get("statistics"),
+            "event_ids": [event.get("id")],
+            "alert_ids": [alert["id"] for alert in alerts],
+            "evidence_ids": [evidence_id],
+        },
+        "siem": {
+            "event_id": event.get("id"),
+            "alerts": alerts,
+            "alerts_created_count": 0,
+            "alert_decision": payload.get("alert_decision"),
+            "linked_case_id": case_id,
+            "idempotent_replay": True,
+        },
+        "correlation_summary": {
+            "risk_score": risk_data.get("risk_score"),
+            "risk_level": risk_data.get("risk_level"),
+            "ml_phishing_probability": ml_data.get("phishing_probability"),
+            "top_risk_contributors": risk_data.get("top_contributors", []),
+            "evidence_coverage": risk_data.get("evidence_coverage"),
+            "correlation_confidence": correlation_data.get("confidence"),
+            "supporting_evidence": correlation_data.get(
+                "supporting_evidence", []
+            ),
+            "conflicting_evidence": correlation_data.get(
+                "conflicting_evidence", []
+            ),
+            "evidence_gaps": correlation_data.get("evidence_gaps", []),
+            "ai_explanation": ai_data.get("explanation"),
+            "recommendations": ai_data.get("recommendations", []),
+        },
+        "analysis_status": analysis_status,
+        "analysis_coverage": _analysis_coverage(analysis_status),
+        "disclaimer": (
+            "This system performs passive defensive cybersecurity analysis. "
+            "Results are reused from the original idempotent request; they are "
+            "not a new analysis or a new alert."
+        ),
+    }
+
+
 @app.post(
 
     "/api/analyze"
@@ -1948,7 +2085,11 @@ def health():
 
 def analyze(
 
-    req: AnalyzeRequest
+    req: AnalyzeRequest,
+    idempotency_key: Optional[str] = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
 
 ):
 
@@ -1958,37 +2099,11 @@ def analyze(
 
     # --------------------------------------------------------
 
-    case_id = (
-
-        "CASE-"
-
-        + uuid4()
-
-        .hex[:12]
-
-        .upper()
-
-    )
-
     started_at = datetime.now(
 
         timezone.utc
 
     )
-
-    case = create_case(
-
-        req.url,
-
-        case_type="Phishing Investigation",
-
-        title="AI/OSINT Phishing Investigation",
-
-        metadata={"api":"/api/analyze","backend_version":"11.0.0"}
-
-    )
-
-    case_id = case["case_id"]
 
     try:
 
@@ -2016,6 +2131,68 @@ def analyze(
 
         ]
 
+        if idempotency_key is not None:
+            idempotency_key = idempotency_key.strip()
+            if not idempotency_key or len(idempotency_key) > 128:
+                raise ValueError(
+                    "Idempotency-Key must contain 1-128 non-space characters."
+                )
+
+        if not isinstance(req.external_enrichment_consent, bool):
+            raise ValueError(
+                "external_enrichment_consent must be true or false."
+            )
+
+        if idempotency_key:
+            existing_event = (
+                siem_engine.find_phishing_analysis_by_idempotency_key(
+                    idempotency_key
+                )
+            )
+            if existing_event is not None:
+                existing_url = (
+                    existing_event.get("source_metadata") or {}
+                ).get("normalized_url")
+                if existing_url != normalized_url:
+                    return JSONResponse(
+                        status_code=409,
+                        content={
+                            "detail": (
+                                "Idempotency-Key was already used for a "
+                                "different normalized URL."
+                            )
+                        },
+                    )
+                return _replay_phishing_analysis(existing_event)
+
+        enrichment_status = None
+        if req.external_enrichment_consent:
+            try:
+                public_addresses = validate_public_destination(host)
+                enrichment_status = {
+                    "lookup_permitted": True,
+                    "resolved_public_addresses": public_addresses,
+                }
+            except ValueError as exc:
+                enrichment_status = {
+                    "lookup_permitted": False,
+                    "error": str(exc),
+                }
+        else:
+            enrichment_status = {
+                "lookup_permitted": False,
+                "error": "External enrichment was not consented.",
+            }
+
+        # Create the case only after URL parsing succeeds.
+        case = create_case(
+            req.url,
+            case_type="Phishing Investigation",
+            title="AI/OSINT Phishing Investigation",
+            metadata={"api": "/api/analyze", "backend_version": "11.1.0"},
+        )
+        case_id = case["case_id"]
+
         # ====================================================
 
         # 2-5. REAL PASSIVE OSINT LOOKUPS
@@ -2032,115 +2209,52 @@ def analyze(
 
         # ====================================================
 
-        with ThreadPoolExecutor(
+        if not enrichment_status["lookup_permitted"]:
+            unavailable_external = {
+                "lookup_performed": False,
+                "status": "Unavailable",
+                "source": "external_enrichment",
+                "error": enrichment_status["error"],
+                "external_enrichment_consent": False,
+            }
+            osint_data = dict(unavailable_external)
+            domain_data = dict(unavailable_external)
+            ssl_data = dict(unavailable_external)
+            threat_data = dict(unavailable_external)
+        else:
+            with ThreadPoolExecutor(
+                max_workers=4
+            ) as executor:
+                osint_future = executor.submit(
+                    safe_execute,
+                    "DNS/IP OSINT",
+                    analyze_host,
+                    host,
+                    normalized_url,
+                )
+                domain_future = executor.submit(
+                    safe_execute,
+                    "RDAP Domain Intelligence",
+                    analyze_domain,
+                    host,
+                )
+                ssl_future = executor.submit(
+                    safe_execute,
+                    "SSL/TLS Analysis",
+                    analyze_ssl,
+                    host,
+                )
+                threat_future = executor.submit(
+                    safe_execute,
+                    "Threat Intelligence",
+                    analyze_reputation,
+                    normalized_url,
+                )
 
-            max_workers=4
-
-        ) as executor:
-
-            # ------------------------------------------------
-
-            # DNS / IP OSINT
-
-            # ------------------------------------------------
-
-            osint_future = executor.submit(
-
-                safe_execute,
-
-                "DNS/IP OSINT",
-
-                analyze_host,
-
-                host,
-
-                normalized_url
-
-            )
-
-            # ------------------------------------------------
-
-            # RDAP DOMAIN INTELLIGENCE
-
-            # ------------------------------------------------
-
-            domain_future = executor.submit(
-
-                safe_execute,
-
-                "RDAP Domain Intelligence",
-
-                analyze_domain,
-
-                host
-
-            )
-
-            # ------------------------------------------------
-
-            # SSL / TLS
-
-            # ------------------------------------------------
-
-            ssl_future = executor.submit(
-
-                safe_execute,
-
-                "SSL/TLS Analysis",
-
-                analyze_ssl,
-
-                host
-
-            )
-
-            # ------------------------------------------------
-
-            # THREAT INTELLIGENCE
-
-            # ------------------------------------------------
-
-            threat_future = executor.submit(
-
-                safe_execute,
-
-                "Threat Intelligence",
-
-                analyze_reputation,
-
-                normalized_url
-
-            )
-
-            # ------------------------------------------------
-
-            # COLLECT REAL RESULTS
-
-            # ------------------------------------------------
-
-            osint_data = (
-
-                osint_future.result()
-
-            )
-
-            domain_data = (
-
-                domain_future.result()
-
-            )
-
-            ssl_data = (
-
-                ssl_future.result()
-
-            )
-
-            threat_data = (
-
-                threat_future.result()
-
-            )
+                osint_data = osint_future.result()
+                domain_data = domain_future.result()
+                ssl_data = ssl_future.result()
+                threat_data = threat_future.result()
 
         # ====================================================
 
@@ -2410,25 +2524,7 @@ def analyze(
 
                 ),
 
-            "ssl_tls":
-
-                (
-
-                    ssl_data.get(
-
-                        "checked"
-
-                    ) is True
-
-                    or
-
-                    ssl_data.get(
-
-                        "lookup_performed"
-
-                    ) is True
-
-                ),
+            "ssl_tls": _lookup_available(ssl_data),
 
             # ------------------------------------------------
 
@@ -2516,6 +2612,148 @@ def analyze(
 
         ).total_seconds()
 
+        risk_severity = str(
+            risk_data.get("risk_level") or ""
+        ).strip().lower()
+        if risk_severity not in {
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical",
+        }:
+            raise RuntimeError(
+                "Phishing analysis completed without a valid "
+                "severity, so it could not be linked to the SIEM."
+            )
+
+        raw_risk_score = risk_data.get("risk_score")
+        if (
+            isinstance(raw_risk_score, bool)
+            or not isinstance(raw_risk_score, (int, float))
+            or not 0 <= raw_risk_score <= 100
+        ):
+            raise RuntimeError(
+                "Phishing analysis completed without a valid "
+                "risk score, so it could not be linked to the SIEM."
+            )
+
+        phishing_evidence = {
+            "url_analysis": url_data,
+            "osint": osint_data,
+            "domain": domain_data,
+            "ssl": ssl_data,
+            "threat_intelligence": threat_data,
+            "machine_learning": ml_data,
+            "risk": risk_data,
+            "ai_analysis": ai_data,
+            "xai": xai_data,
+            "evidence_correlation": correlation_data,
+            "relationship_graph": relationship_graph,
+            "analysis_status": analysis_status,
+        }
+
+        from .database import db_session
+
+        with db_session() as db:
+            evidence_record = add_evidence(
+                case_id,
+                source="phishing_analysis",
+                finding="Persisted phishing analysis results",
+                value=phishing_evidence,
+                severity=risk_severity.title(),
+                metadata={
+                    "evidence_type": "phishing_analysis",
+                    "source_api": "/api/analyze",
+                    "target": normalized_url,
+                    "observed_at": completed_at.isoformat(),
+                    "original_source_timestamp": None,
+                },
+                actor="analysis_pipeline",
+                db=db,
+            )
+            siem_result = siem_engine.ingest(
+                {
+                    "case_id": case_id,
+                    "source": "phishing_analysis",
+                    "event_type": "phishing_detected",
+                    "severity": risk_severity,
+                    "description": (
+                        "Phishing analysis completed for "
+                        + normalized_url
+                    ),
+                    "risk_score": int(raw_risk_score),
+                    "raw_payload": {
+                        "evidence_origin": "derived_phishing_analysis",
+                        "analysis_evidence_id": evidence_record[
+                            "evidence_id"
+                        ],
+                        "analysis_reference": evidence_record[
+                            "evidence_id"
+                        ],
+                        "phishing_probability": ml_data.get(
+                            "phishing_probability"
+                        ),
+                        "model_output": {
+                            key: ml_data.get(key)
+                            for key in (
+                                "prediction",
+                                "predicted_class",
+                                "model_label",
+                                "phishing_probability",
+                                "legitimate_probability",
+                                "confidence",
+                                "model_type",
+                                "model_file",
+                            )
+                        },
+                        "risk_assessment": {
+                            key: risk_data.get(key)
+                            for key in (
+                                "risk_score",
+                                "risk_level",
+                                "scoring_mode",
+                                "raw_evidence_points",
+                                "contributions",
+                                "evidence_coverage",
+                            )
+                        },
+                        "threat_intelligence": {
+                            key: threat_data.get(key)
+                            for key in (
+                                "lookup_performed",
+                                "status",
+                                "source",
+                                "malicious_detections",
+                                "suspicious_detections",
+                                "total_engines",
+                                "retrieved_at",
+                            )
+                        },
+                        "analysis_completed_at": (
+                            completed_at.isoformat()
+                        ),
+                    },
+                    "source_metadata": {
+                        "source_api": "/api/analyze",
+                        "case_id": case_id,
+                        "analysis_evidence_id": evidence_record[
+                            "evidence_id"
+                        ],
+                        "analysis_reference": evidence_record[
+                            "evidence_id"
+                        ],
+                        "idempotency_key": idempotency_key,
+                        "normalized_url": normalized_url,
+                        "source_category": "analysis_derived",
+                        "source_timestamp_available": False,
+                    },
+                },
+                db=db,
+            )
+
+        case_data = get_case(case_id)
+
         # ====================================================
 
         # PART 2 ENDS HERE
@@ -2588,7 +2826,7 @@ def analyze(
 
                 "backend_version":
 
-                    "11.0.0"
+                    "11.1.0"
 
             },
 
@@ -2732,10 +2970,28 @@ def analyze(
 
                 "graph_fingerprint": (case_data.get("relationship_graph") or {}).get("graph_fingerprint"),
 
-                "relationship_graph_available": bool(case_data.get("relationship_graph")),
+                "relationship_graph_available": relationship_graph_available,
 
-                "statistics": case_data.get("statistics")
+                "statistics": case_data.get("statistics"),
+                "event_ids": [siem_result["event_id"]],
+                "alert_ids": [
+                    alert["id"]
+                    for alert in siem_result["alerts"]
+                ],
+                "evidence_ids": [
+                    evidence_record["evidence_id"]
+                ],
 
+            },
+
+            "siem": {
+                "event_id": siem_result["event_id"],
+                "alerts": siem_result["alerts"],
+                "alerts_created_count": siem_result[
+                    "alerts_created_count"
+                ],
+                "alert_decision": siem_result["alert_decision"],
+                "linked_case_id": siem_result["case_id"],
             },
 
             # ------------------------------------------------
@@ -2904,21 +3160,9 @@ def analyze(
 
     # ========================================================
 
-    except Exception as exc:
-
-        raise HTTPException(
-
-            status_code=500,
-
-            detail=(
-
-                "Investigation failed: "
-
-                f"{exc}"
-
-            )
-
-        )
+    except Exception:
+        logger.exception("Investigation pipeline failed")
+        raise HTTPException(status_code=500, detail="Investigation failed; see server logs")
 
 # ============================================================
 
@@ -2934,7 +3178,7 @@ def index():
 
         FRONT
 
-        / "index.html"
+        / "unified.html"
 
     )
 
@@ -2946,7 +3190,7 @@ def index():
 
             detail=(
 
-                "frontend/index.html "
+            "frontend/unified.html "
 
                 "was not found."
 
@@ -3084,11 +3328,128 @@ class CaseNoteRequest(BaseModel):
 
     analyst: Optional[str]=Field(default=None,max_length=200)
 
+
+class CaseCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    target: Optional[str] = Field(default=None, max_length=800)
+    case_type: str = Field(default="Manual Investigation", max_length=100)
+    severity: str = Field(default="Medium", max_length=20)
+    assigned_to: Optional[str] = Field(default=None, max_length=150)
+
+
+class CaseStatusRequest(BaseModel):
+    status: str = Field(..., max_length=30)
+    resolution_summary: Optional[str] = Field(default=None, max_length=8000)
+    actor: str = Field(default="system-unverified", max_length=150)
+
+
+class CasePriorityRequest(BaseModel):
+    severity: str = Field(..., max_length=20)
+    actor: str = Field(default="system-unverified", max_length=150)
+
+
+class CaseAssignmentRequest(BaseModel):
+    assigned_to: str = Field(..., min_length=1, max_length=150)
+    actor: str = Field(default="system-unverified", max_length=150)
+
+
+class CaseAlertLinkRequest(BaseModel):
+    alert_id: str = Field(..., min_length=1, max_length=36)
+    actor: str = Field(default="system-unverified", max_length=150)
+
+
+class CaseEventLinkRequest(BaseModel):
+    event_id: str = Field(..., min_length=1, max_length=36)
+    actor: str = Field(default="system-unverified", max_length=150)
+
+
+class EvidenceReferenceRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    evidence_type: str = Field(..., min_length=1, max_length=80)
+    description: str = Field(..., min_length=1, max_length=4000)
+    source: str = Field(..., min_length=1, max_length=200)
+    collection_method: Optional[str] = Field(default=None, max_length=500)
+    collector_label: Optional[str] = Field(default=None, max_length=200)
+    collected_at: Optional[str] = Field(default=None, max_length=80)
+    source_event_id: Optional[str] = Field(default=None, max_length=36)
+    source_alert_id: Optional[str] = Field(default=None, max_length=36)
+    actor_label: str = Field(default="system-unverified", max_length=200)
+
+
+class EvidenceLifecycleRequest(BaseModel):
+    status: str = Field(..., max_length=40)
+    actor_label: str = Field(default="system-unverified", max_length=200)
+
+
+class EvidenceHandlingRequest(BaseModel):
+    activity_type: str = Field(..., min_length=1, max_length=80)
+    description: str = Field(..., min_length=1, max_length=4000)
+    actor_label: str = Field(default="system-unverified", max_length=200)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ResponsePlanRequest(BaseModel):
+    alert_id: Optional[str] = Field(default=None, max_length=36)
+    incident_type: str = Field(..., min_length=1, max_length=200)
+    action_type: str = Field(..., min_length=1, max_length=80)
+    use_llm: bool = False
+    actor_label: str = Field(default="system-unverified", max_length=150)
+
+
+class ResponseApprovalRequest(BaseModel):
+    analyst_label: str = Field(default="system-unverified", max_length=150)
+
+
+class ResponseVerificationRequest(BaseModel):
+    actor_label: str = Field(default="system-unverified", max_length=150)
+    status: Optional[str] = Field(default=None, max_length=20)
+
+
+class ResponseClosureRequest(BaseModel):
+    resolution_summary: str = Field(..., min_length=1, max_length=8000)
+    actor_label: str = Field(default="system-unverified", max_length=150)
+
 @app.get("/api/cases")
 
-def api_cases(status:Optional[str]=None,severity:Optional[str]=None,limit:int=100):
+def api_cases(
+    status: Optional[str] = None,
+    severity: Optional[str] = None,
+    analyst: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = 100,
+):
+    try:
+        return {
+            "cases": search_cases(
+                query=q or "",
+                status=status,
+                severity=severity,
+                analyst=analyst,
+                limit=limit,
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
-    return {"cases":list_cases(status=status,severity=severity,limit=limit)}
+@app.post("/api/cases")
+def api_create_case(req: CaseCreateRequest):
+    try:
+        case = create_case(
+            req.target or req.title,
+            case_type=req.case_type,
+            title=req.title,
+            analyst=req.assigned_to,
+            severity=req.severity,
+            metadata={
+                "description": req.description,
+                "created_by": "system-unverified",
+                "authenticated": False,
+            },
+        )
+        return case
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @app.get("/api/cases/{case_id}")
 
@@ -3099,6 +3460,225 @@ def api_case(case_id:str):
     if not case:raise HTTPException(status_code=404,detail="Case not found.")
 
     return case
+
+@app.get("/api/cases/{case_id}/workspace")
+def api_case_workspace(case_id: str):
+    case = get_case(case_id)
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    from .database import db_session
+    from .models.event import SecurityEvent
+    from .models.incident import CaseTimelineEntry, SecurityAlert
+    with db_session() as db:
+        alerts = db.scalars(
+            select(SecurityAlert).where(
+                SecurityAlert.case_id == case_id
+            )
+        ).all()
+        events = db.scalars(
+            select(SecurityEvent).where(
+                SecurityEvent.case_id == case_id
+            )
+        ).all()
+        timeline_entries = db.scalars(
+            select(CaseTimelineEntry)
+            .where(CaseTimelineEntry.case_id == case_id)
+            .order_by(CaseTimelineEntry.recorded_at)
+        ).all()
+        timeline = list(case.get("timeline", []))
+        existing_sources = {
+            str(item.get("event_id") or item.get("id"))
+            for item in timeline
+            if isinstance(item, dict)
+            and (item.get("event_id") or item.get("id"))
+        }
+        for entry in timeline_entries:
+            if (
+                entry.source_record_id
+                and entry.source_record_id in existing_sources
+            ):
+                continue
+            provenance = (
+                entry.provenance
+                if isinstance(entry.provenance, dict)
+                else {}
+            )
+            timeline.append(
+                {
+                    "timestamp": (
+                        entry.original_timestamp
+                        or entry.recorded_at.isoformat()
+                    ),
+                    "event": entry.description or entry.activity_type
+                    or "Case activity",
+                    "activity_type": entry.activity_type,
+                    "actor": provenance.get("actor") or "system",
+                    "details": provenance.get("details") or {},
+                    "provenance": provenance,
+                    "source_record_id": entry.source_record_id,
+                }
+            )
+        timeline.sort(
+            key=lambda item: str(
+                item.get("timestamp") or item.get("recorded_at") or ""
+            )
+        )
+    return {
+        "case": case,
+        "alerts": [alert.to_dict() for alert in alerts],
+        "events": [event.to_dict() for event in events],
+        "notes": case.get("notes", []),
+        "timeline": timeline,
+    }
+
+@app.post("/api/cases/{case_id}/response-plans")
+def api_create_response_plan(case_id: str, req: ResponsePlanRequest):
+    try:
+        return incident_response.create_plan(
+            case_id=case_id,
+            alert_id=req.alert_id,
+            action_type=req.action_type,
+            incident_type=req.incident_type,
+            use_llm=req.use_llm,
+            actor=req.actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.get("/api/cases/{case_id}/response-plans")
+def api_list_response_plans(case_id: str):
+    try:
+        return {"response_plans": incident_response.list_plans(case_id)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.get("/api/response-plans/{plan_id}")
+def api_get_response_plan(plan_id: str):
+    from .database import db_session
+    from .models.incident import CaseResponseHistory
+    init_db()
+    with db_session() as db:
+        record = db.get(CaseResponseHistory, plan_id)
+        if record is None or record.action_type != "response_plan":
+            raise HTTPException(status_code=404, detail="Response plan not found.")
+        return incident_response.plan_detail(db, record)
+
+@app.post("/api/response-plans/{plan_id}/approve")
+def api_approve_response_plan(plan_id: str, req: ResponseApprovalRequest):
+    try:
+        return incident_response.approve_plan(
+            plan_id,
+            analyst=req.analyst_label,
+            approved=True,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/response-plans/{plan_id}/reject")
+def api_reject_response_plan(plan_id: str, req: ResponseApprovalRequest):
+    try:
+        return incident_response.reject_plan(
+            plan_id,
+            analyst=req.analyst_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/response-plans/{plan_id}/execute")
+def api_execute_response_plan(plan_id: str, req: ResponseApprovalRequest):
+    try:
+        return incident_response.execute_plan(
+            plan_id,
+            actor=req.analyst_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/response-plans/{plan_id}/verify")
+def api_verify_response_plan(plan_id: str, req: ResponseVerificationRequest):
+    try:
+        return incident_response.verify_plan(
+            plan_id,
+            force_status=req.status,
+            actor=req.actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/response-plans/{plan_id}/close")
+def api_close_response_plan(plan_id: str, req: ResponseClosureRequest):
+    try:
+        return incident_response.close_plan(
+            plan_id,
+            resolution_summary=req.resolution_summary,
+            actor=req.actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.patch("/api/cases/{case_id}/status")
+def api_case_status(case_id: str, req: CaseStatusRequest):
+    try:
+        return update_status(
+            case_id,
+            req.status,
+            actor=req.actor,
+            resolution_summary=req.resolution_summary,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.patch("/api/cases/{case_id}/priority")
+def api_case_priority(case_id: str, req: CasePriorityRequest):
+    try:
+        return set_severity(case_id, req.severity, actor=req.actor)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.patch("/api/cases/{case_id}/assignment")
+def api_case_assignment(case_id: str, req: CaseAssignmentRequest):
+    try:
+        return assign_case(case_id, req.assigned_to, actor=req.actor)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.get("/api/cases/{case_id}/context")
+
+def api_case_context(case_id:str):
+
+    from .services.correlation import build_chain
+
+    try:
+
+        context=build_chain(case_id)
+
+    except ValueError as exc:
+
+        raise HTTPException(status_code=400,detail=str(exc)) from exc
+
+    if context is None:
+
+        raise HTTPException(status_code=404,detail="Case not found.")
+
+    return context
 
 @app.get("/api/cases/{case_id}/summary")
 
@@ -3117,6 +3697,181 @@ def api_case_note(case_id:str,req:CaseNoteRequest):
     except KeyError as exc:raise HTTPException(status_code=404,detail=str(exc))
 
     except ValueError as exc:raise HTTPException(status_code=400,detail=str(exc))
+
+@app.post("/api/cases/{case_id}/evidence/reference")
+def api_register_reference_evidence(case_id: str, req: EvidenceReferenceRequest):
+    try:
+        return evidence_manager.register_reference(
+            case_id=case_id,
+            evidence_name=req.name,
+            evidence_type=req.evidence_type,
+            description=req.description,
+            source=req.source,
+            collection_method=req.collection_method,
+            collector_label=req.collector_label,
+            collected_at=req.collected_at,
+            source_event_id=req.source_event_id,
+            source_alert_id=req.source_alert_id,
+            actor_label=req.actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/cases/{case_id}/evidence/upload")
+async def api_register_file_evidence(
+    case_id: str,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    evidence_type: str = Form(...),
+    description: str = Form(...),
+    source: str = Form(...),
+    collection_method: Optional[str] = Form(default=None),
+    collector_label: Optional[str] = Form(default=None),
+    collected_at: Optional[str] = Form(default=None),
+    source_event_id: Optional[str] = Form(default=None),
+    source_alert_id: Optional[str] = Form(default=None),
+    actor_label: str = Form(default="system-unverified"),
+):
+    try:
+        return evidence_manager.register_file(
+            case_id=case_id,
+            upload=file,
+            evidence_name=name,
+            evidence_type=evidence_type,
+            description=description,
+            source=source,
+            collection_method=collection_method,
+            collector_label=collector_label,
+            collected_at=collected_at,
+            source_event_id=source_event_id,
+            source_alert_id=source_alert_id,
+            actor_label=actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await file.close()
+
+@app.get("/api/cases/{case_id}/evidence")
+def api_list_case_evidence(case_id: str):
+    try:
+        return {"evidence": evidence_manager.list_evidence(case_id)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.get("/api/evidence/{evidence_id}")
+def api_get_evidence(evidence_id: str):
+    try:
+        return evidence_manager.get_evidence(evidence_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.post("/api/evidence/{evidence_id}/verify")
+def api_verify_evidence(evidence_id: str, actor_label: str = "system-unverified"):
+    try:
+        return evidence_manager.verify_integrity(evidence_id, actor_label)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.get("/api/evidence/{evidence_id}/custody")
+def api_evidence_custody(evidence_id: str):
+    try:
+        return {"custody": evidence_manager.custody_history(evidence_id)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.post("/api/evidence/{evidence_id}/custody/verify")
+def api_verify_evidence_custody(evidence_id: str):
+    try:
+        return evidence_manager.verify_custody_chain(evidence_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.patch("/api/evidence/{evidence_id}/lifecycle")
+def api_update_evidence_lifecycle(evidence_id: str, req: EvidenceLifecycleRequest):
+    try:
+        return evidence_manager.update_lifecycle(
+            evidence_id,
+            req.status,
+            req.actor_label,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/evidence/{evidence_id}/custody")
+def api_add_evidence_handling(evidence_id: str, req: EvidenceHandlingRequest):
+    try:
+        return evidence_manager.add_handling_record(
+            evidence_id,
+            req.activity_type,
+            req.description,
+            req.actor_label,
+            req.metadata,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+@app.get("/api/evidence/{evidence_id}/download")
+def api_download_evidence(evidence_id: str):
+    try:
+        path, download_name = evidence_manager.safe_download_path(evidence_id)
+        return FileResponse(
+            path,
+            filename=download_name,
+            media_type="application/octet-stream",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (FileNotFoundError, OSError):
+        raise HTTPException(status_code=404, detail="Stored evidence file is missing or unavailable.")
+
+@app.post("/api/cases/{case_id}/alerts/{alert_id}")
+def api_link_case_alert(case_id: str, alert_id: str, req: CaseAlertLinkRequest):
+    try:
+        if req.alert_id != alert_id:
+            raise ValueError("Alert ID in the path and body must match.")
+        return siem_engine.link_alert_to_case(alert_id, case_id, req.actor)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.delete("/api/cases/{case_id}/alerts/{alert_id}")
+def api_unlink_case_alert(case_id: str, alert_id: str, actor: str = "system-unverified"):
+    try:
+        return siem_engine.unlink_alert_from_case(alert_id, actor, case_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post("/api/cases/{case_id}/events/{event_id}")
+def api_link_case_event(case_id: str, event_id: str, req: CaseEventLinkRequest):
+    try:
+        if req.event_id != event_id:
+            raise ValueError("Event ID in the path and body must match.")
+        return siem_engine.link_event_to_case(event_id, case_id, req.actor)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.delete("/api/cases/{case_id}/events/{event_id}")
+def api_unlink_case_event(case_id: str, event_id: str, actor: str = "system-unverified"):
+    try:
+        return siem_engine.unlink_event_from_case(event_id, actor, case_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 @app.get("/api/cases/{case_id}/relationships")
 
@@ -3456,7 +4211,10 @@ app.include_router(siem_router)
 
 from .api.attack_chain import router as attack_chain_router
 
-from .api.osint_graph import router as osint_graph_router
+from .api.osint_graph import (
+    router as osint_graph_router,
+    search_router as osint_graph_search_router,
+)
 
 from .api.digital_twin import router as digital_twin_router
 
@@ -3465,6 +4223,8 @@ from .api.soc_copilot import router as soc_copilot_router
 app.include_router(attack_chain_router)
 
 app.include_router(osint_graph_router)
+
+app.include_router(osint_graph_search_router)
 
 app.include_router(digital_twin_router)
 
@@ -3476,7 +4236,7 @@ app.include_router(soc_copilot_router)
 # ============================================================
 # Keep /static for existing assets; expose /js for pages that
 # reference scripts using /js/<filename>.js directly.
-ADVANCED_PAGE = FRONT / "advanced.html"
+UNIFIED_PAGE = FRONT / "unified.html"
 FRONT_JS = FRONT / "js"
 
 if FRONT_JS.is_dir():
@@ -3485,6 +4245,27 @@ if FRONT_JS.is_dir():
 @app.get("/advanced", include_in_schema=False)
 @app.get("/advanced.html", include_in_schema=False)
 def advanced_frontend():
-    if not ADVANCED_PAGE.is_file():
-        raise HTTPException(status_code=404, detail="frontend/advanced.html was not found.")
-    return FileResponse(ADVANCED_PAGE)
+    if not UNIFIED_PAGE.is_file():
+        raise HTTPException(status_code=404, detail="frontend/unified.html was not found.")
+    return FileResponse(UNIFIED_PAGE)
+# ============================================================
+# CYBERLAB AI - RESEARCH EXPERIMENTS INTEGRATION
+# ============================================================
+
+from .api.research import router as research_router
+
+app.include_router(research_router)
+
+# ============================================================
+# RESEARCH DASHBOARD ROUTE
+# ============================================================
+
+@app.get("/research", include_in_schema=False)
+@app.get("/research.html", include_in_schema=False)
+def research_frontend():
+    if not UNIFIED_PAGE.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="frontend/unified.html was not found."
+        )
+    return FileResponse(UNIFIED_PAGE)

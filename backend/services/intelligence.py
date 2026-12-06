@@ -1,46 +1,47 @@
 
 """
 CyberLab AI - Advanced OSINT Intelligence Graph Engine
+=======================================================
+File: backend/services/intelligence.py
+Version: 2.2.0
 
 Evidence-grounded local security intelligence graph.
 
 Features:
 - SIEM investigation case integration
-- IP address intelligence extraction
-- IPv4 and IPv6 validation
-- Public/private IP classification
-- Domain extraction and validation
-- URL analysis
-- Email address indicators
-- SHA-256 file hash indicators
-- Hostname and username entities
+- IPv4 and IPv6 indicator analysis
+- Domain and hostname validation
+- HTTP/HTTPS URL parsing
+- Email indicator extraction
+- SHA-256 file hash extraction
+- Structured SIEM evidence extraction
 - Event-to-indicator relationships
-- Indicator-to-indicator relationships
+- URL-to-domain/IP relationships
+- Email-to-domain relationships
+- Event correlation relationships
 - Duplicate prevention
-- MITRE ATT&CK event annotations
 - Evidence provenance
+- Synthetic training event labeling
+- MITRE ATT&CK event annotations
 - Graph statistics
 - Bounded graph generation
-- Deterministic indicator prioritization
+- Deterministic indicator review priority
 
 IMPORTANT:
-This module uses locally ingested SIEM evidence.
-
-It does NOT perform:
-- Live DNS lookups
-- WHOIS or RDAP queries
-- Threat intelligence API requests
-- Reputation lookups
-- Internet scanning
-
-Indicators are observations, not confirmed threats.
+- No external DNS, WHOIS, RDAP or reputation lookup.
+- No active network scanning.
+- No artificial investigation evidence.
+- Indicators are observations, not confirmed threats.
+- Graph relationships do not establish attack causality.
 """
 
-import hashlib
+from __future__ import annotations
+
 import ipaddress
 import re
 
 from collections import Counter
+from typing import Any
 from urllib.parse import urlsplit
 
 from ..services.correlation import build_chain
@@ -50,11 +51,15 @@ from ..services.correlation import build_chain
 # CONFIGURATION
 # ============================================================
 
+ENGINE_VERSION = "2.2.0"
+
 MAX_GRAPH_NODES = 500
 MAX_GRAPH_EDGES = 1000
 
 MAX_VALUE_LENGTH = 2048
 MAX_INDICATORS_PER_EVENT = 30
+
+MAX_NODE_ID_LENGTH = 512
 
 SUPPORTED_URL_SCHEMES = {
     "http",
@@ -70,6 +75,36 @@ INDICATOR_TYPES = {
     "host",
     "user",
 }
+
+RAW_IP_FIELDS = (
+    "ip",
+    "remote_ip",
+    "client_ip",
+    "server_ip",
+)
+
+RAW_DOMAIN_FIELDS = (
+    "domain",
+    "dns_query",
+    "fqdn",
+)
+
+RAW_URL_FIELDS = (
+    "url",
+    "request_url",
+    "phishing_url",
+)
+
+RAW_EMAIL_FIELDS = (
+    "email",
+    "sender_email",
+    "recipient_email",
+)
+
+RAW_HASH_FIELDS = (
+    "sha256",
+    "file_hash",
+)
 
 
 # ============================================================
@@ -98,9 +133,16 @@ SHA256_PATTERN = re.compile(
 # STRING NORMALIZATION
 # ============================================================
 
-def clean_string(value, max_length=MAX_VALUE_LENGTH):
+def clean_string(
+    value: Any,
+    max_length: int = MAX_VALUE_LENGTH,
+):
     """
     Normalize a string without fabricating evidence.
+
+    Overlong values are rejected rather than truncated,
+    preventing partial URLs, hashes or identifiers
+    from being interpreted as valid evidence.
     """
 
     if not isinstance(value, str):
@@ -111,7 +153,17 @@ def clean_string(value, max_length=MAX_VALUE_LENGTH):
     if not value:
         return None
 
-    return value[:max_length]
+    if len(value) > max_length:
+        return None
+
+    if any(
+        ord(character) < 32
+        or ord(character) == 127
+        for character in value
+    ):
+        return None
+
+    return value
 
 
 # ============================================================
@@ -120,19 +172,22 @@ def clean_string(value, max_length=MAX_VALUE_LENGTH):
 
 def analyze_ip(value):
     """
-    Validate IPv4/IPv6 and return local classification.
-
-    This classification is derived from the IP
-    address itself, not an external lookup.
+    Validate IPv4/IPv6 and classify the address
+    locally without performing a network lookup.
     """
 
-    value = clean_string(value, 45)
+    value = clean_string(
+        value,
+        45,
+    )
 
     if not value:
         return None
 
     try:
-        address = ipaddress.ip_address(value)
+        address = ipaddress.ip_address(
+            value
+        )
     except ValueError:
         return None
 
@@ -153,20 +208,35 @@ def analyze_ip(value):
 
 def normalize_domain(value):
     """
-    Validate a domain name without performing DNS.
+    Validate a domain name without DNS requests.
+
+    Supports ordinary ASCII domains and valid
+    internationalized domain names through IDNA.
     """
 
-    value = clean_string(value, 253)
+    value = clean_string(
+        value,
+        253,
+    )
 
     if not value:
         return None
 
     value = value.rstrip(".").lower()
 
-    if not DOMAIN_PATTERN.fullmatch(value):
+    try:
+        ascii_domain = value.encode(
+            "idna"
+        ).decode("ascii")
+    except UnicodeError:
         return None
 
-    return value
+    if not DOMAIN_PATTERN.fullmatch(
+        ascii_domain
+    ):
+        return None
+
+    return ascii_domain
 
 
 # ============================================================
@@ -175,10 +245,15 @@ def normalize_domain(value):
 
 def analyze_url(value):
     """
-    Parse HTTP/HTTPS URLs without making network requests.
+    Parse HTTP/HTTPS URLs without making requests.
+
+    Returns locally derived URL components only.
     """
 
-    value = clean_string(value)
+    value = clean_string(
+        value,
+        MAX_VALUE_LENGTH,
+    )
 
     if not value:
         return None
@@ -186,40 +261,59 @@ def analyze_url(value):
     try:
         parsed = urlsplit(value)
 
-        if parsed.scheme.lower() not in SUPPORTED_URL_SCHEMES:
+        scheme = parsed.scheme.lower()
+
+        if scheme not in SUPPORTED_URL_SCHEMES:
             return None
 
-        if not parsed.hostname:
+        if not parsed.netloc:
             return None
 
-        # Accessing .port also validates malformed port values.
-        port = parsed.port
+        if parsed.hostname is None:
+            return None
 
         hostname = parsed.hostname.lower()
 
+        port = parsed.port
+
         try:
-            ip = ipaddress.ip_address(hostname)
+            address = ipaddress.ip_address(
+                hostname
+            )
+
             domain = None
-            ip_value = str(ip)
+            ip_value = str(address)
+            hostname = ip_value
+
         except ValueError:
-            domain = normalize_domain(hostname)
-            ip_value = None
+            domain = normalize_domain(
+                hostname
+            )
 
             if domain is None:
                 return None
 
+            ip_value = None
+            hostname = domain
+
         return {
             "value": value,
-            "scheme": parsed.scheme.lower(),
+            "scheme": scheme,
             "hostname": hostname,
             "domain": domain,
             "ip": ip_value,
             "port": port,
             "path": parsed.path or "/",
-            "has_query": bool(parsed.query),
+            "has_query": bool(
+                parsed.query
+            ),
         }
 
-    except (ValueError, TypeError):
+    except (
+        ValueError,
+        TypeError,
+        UnicodeError,
+    ):
         return None
 
 
@@ -229,10 +323,14 @@ def analyze_url(value):
 
 def analyze_email(value):
     """
-    Validate an email indicator and extract its domain.
+    Validate an email indicator and extract
+    its domain without a network lookup.
     """
 
-    value = clean_string(value, 254)
+    value = clean_string(
+        value,
+        254,
+    )
 
     if not value:
         return None
@@ -240,9 +338,14 @@ def analyze_email(value):
     if not EMAIL_PATTERN.fullmatch(value):
         return None
 
-    local_part, domain_part = value.rsplit("@", 1)
+    local_part, domain_part = value.rsplit(
+        "@",
+        1,
+    )
 
-    domain = normalize_domain(domain_part)
+    domain = normalize_domain(
+        domain_part
+    )
 
     if not domain:
         return None
@@ -254,7 +357,7 @@ def analyze_email(value):
 
 
 # ============================================================
-# FILE HASH VALIDATION
+# SHA-256 HASH VALIDATION
 # ============================================================
 
 def analyze_hash(value):
@@ -264,7 +367,10 @@ def analyze_hash(value):
     No malware reputation inference is performed.
     """
 
-    value = clean_string(value, 64)
+    value = clean_string(
+        value,
+        64,
+    )
 
     if not value:
         return None
@@ -279,12 +385,106 @@ def analyze_hash(value):
 
 
 # ============================================================
+# EVIDENCE HELPERS
+# ============================================================
+
+def _event_evidence(event):
+    evidence = event.get(
+        "evidence"
+    )
+
+    return (
+        evidence
+        if isinstance(evidence, dict)
+        else {}
+    )
+
+
+def _raw_payload(event):
+    evidence = _event_evidence(
+        event
+    )
+
+    raw = evidence.get(
+        "raw_payload"
+    )
+
+    return (
+        raw
+        if isinstance(raw, dict)
+        else {}
+    )
+
+
+def is_synthetic_event(event):
+    """
+    Identify explicitly labeled synthetic evidence.
+
+    Unlabeled evidence is not independently verified
+    as authentic.
+    """
+
+    if event.get("synthetic") is True:
+        return True
+
+    if (
+        event.get("evidence_origin")
+        == "synthetic_training"
+    ):
+        return True
+
+    raw = _raw_payload(event)
+
+    return bool(
+        raw.get("simulation") is True
+        or raw.get("demo") is True
+        or raw.get("evidence_origin")
+        == "synthetic_training"
+    )
+
+
+def _event_origin(event):
+    if is_synthetic_event(event):
+        return "synthetic_training"
+
+    origin = clean_string(
+        event.get("evidence_origin"),
+        100,
+    )
+
+    return origin or "ingested_event_unverified"
+
+
+def _first_value(
+    event,
+    evidence,
+    field,
+):
+    """
+    Read a structured field without treating
+    valid false-like values as missing.
+    """
+
+    value = event.get(field)
+
+    if value is not None and value != "":
+        return value
+
+    return evidence.get(field)
+
+
+# ============================================================
 # GRAPH BUILDER
 # ============================================================
 
 class IntelligenceGraphBuilder:
     """
     Construct a bounded, evidence-based graph.
+
+    Existing public methods:
+        add_node()
+        add_edge()
+        add_indicator()
     """
 
     def __init__(self):
@@ -308,6 +508,14 @@ class IntelligenceGraphBuilder:
         Add a unique graph node.
         """
 
+        identifier = clean_string(
+            identifier,
+            MAX_NODE_ID_LENGTH,
+        )
+
+        if identifier is None:
+            return False
+
         if identifier in self.node_ids:
             return True
 
@@ -318,11 +526,13 @@ class IntelligenceGraphBuilder:
         node = {
             "id": identifier,
             "label": str(label),
-            "type": kind,
+            "type": str(kind),
         }
 
-        if attributes:
-            node["attributes"] = attributes
+        if isinstance(attributes, dict):
+            node["attributes"] = dict(
+                attributes
+            )
 
         self.nodes.append(node)
         self.node_ids.add(identifier)
@@ -337,7 +547,10 @@ class IntelligenceGraphBuilder:
         evidence_event_id=None,
     ):
         """
-        Add a relationship only when both nodes exist.
+        Add a relationship only when both
+        referenced nodes exist.
+
+        All relationships remain non-causal.
         """
 
         if source not in self.node_ids:
@@ -346,11 +559,18 @@ class IntelligenceGraphBuilder:
         if target not in self.node_ids:
             return False
 
+        if source == target:
+            return False
+
         edge_key = (
             source,
             target,
             relation,
-            str(evidence_event_id or ""),
+            str(
+                evidence_event_id
+                if evidence_event_id is not None
+                else ""
+            ),
         )
 
         if edge_key in self.edge_ids:
@@ -365,6 +585,8 @@ class IntelligenceGraphBuilder:
             "target": target,
             "relation": relation,
             "source_type": "local_siem_event",
+            "causal": False,
+            "inferred": True,
         }
 
         if evidence_event_id is not None:
@@ -385,18 +607,25 @@ class IntelligenceGraphBuilder:
         attributes=None,
     ):
         """
-        Connect an observed indicator to its source event.
+        Connect an observed indicator to its
+        source SIEM event.
         """
 
         if kind not in INDICATOR_TYPES:
             return None
 
-        value = clean_string(value)
+        value = clean_string(
+            value,
+            MAX_VALUE_LENGTH,
+        )
 
         if not value:
             return None
 
         identifier = f"{kind}:{value}"
+
+        if len(identifier) > MAX_NODE_ID_LENGTH:
+            return None
 
         created = self.add_node(
             identifier,
@@ -412,8 +641,10 @@ class IntelligenceGraphBuilder:
             event_id,
             identifier,
             "observed_in_event",
-            evidence_event_id=event_id.removeprefix(
-                "event:"
+            evidence_event_id=(
+                event_id.removeprefix("event:")
+                if isinstance(event_id, str)
+                else event_id
             ),
         )
 
@@ -426,226 +657,260 @@ class IntelligenceGraphBuilder:
 
 def extract_event_indicators(event):
     """
-    Extract supported indicators from an event.
+    Extract supported indicators from structured
+    SIEM event fields and known raw payload fields.
 
-    Sources:
-    - Structured SIEM event fields
-    - Known raw_payload fields
-
-    Does not automatically interpret arbitrary
-    description text as verified indicators.
+    Does not scan arbitrary descriptions or
+    generate inferred malicious indicators.
     """
 
-    evidence = event.get("evidence") or {}
+    if not isinstance(event, dict):
+        return []
 
-    raw = evidence.get("raw_payload") or {}
+    evidence = _event_evidence(
+        event
+    )
 
-    if not isinstance(raw, dict):
-        raw = {}
+    raw = _raw_payload(
+        event
+    )
 
     indicators = []
 
     # --------------------------------------------------------
-    # IP ADDRESSES
+    # 1. SOURCE AND DESTINATION IP
     # --------------------------------------------------------
 
     for field in (
         "source_ip",
         "destination_ip",
     ):
-        value = (
-            event.get(field)
-            or evidence.get(field)
+        value = _first_value(
+            event,
+            evidence,
+            field,
         )
 
-        result = analyze_ip(value)
+        result = analyze_ip(
+            value
+        )
 
         if result:
-            indicators.append(
-                ("ip", result["value"], result)
+            attributes = dict(
+                result
             )
 
+            attributes["source_field"] = field
+
+            indicators.append((
+                "ip",
+                result["value"],
+                attributes,
+            ))
+
     # --------------------------------------------------------
-    # HOSTNAME
+    # 2. HOSTNAME
     # --------------------------------------------------------
 
     hostname = clean_string(
-        event.get("hostname")
-        or evidence.get("hostname"),
+        _first_value(
+            event,
+            evidence,
+            "hostname",
+        ),
         255,
     )
 
     if hostname:
-        indicators.append(
-            ("host", hostname.lower(), {
+        indicators.append((
+            "host",
+            hostname.lower(),
+            {
                 "source_field": "hostname",
-            })
-        )
+            },
+        ))
 
     # --------------------------------------------------------
-    # USERNAME
+    # 3. USERNAME
     # --------------------------------------------------------
 
     username = clean_string(
-        event.get("username")
-        or evidence.get("username"),
+        _first_value(
+            event,
+            evidence,
+            "username",
+        ),
         150,
     )
 
     if username:
-        indicators.append(
-            ("user", username, {
+        indicators.append((
+            "user",
+            username,
+            {
                 "source_field": "username",
-            })
-        )
+            },
+        ))
 
     # --------------------------------------------------------
-    # RAW PAYLOAD IP ADDRESSES
+    # 4. RAW PAYLOAD IP ADDRESSES
     # --------------------------------------------------------
 
-    for field in (
-        "ip",
-        "remote_ip",
-        "client_ip",
-        "server_ip",
-    ):
+    for field in RAW_IP_FIELDS:
         result = analyze_ip(
             raw.get(field)
         )
 
         if result:
-            indicators.append(
-                ("ip", result["value"], result)
+            attributes = dict(
+                result
             )
 
+            attributes["source_field"] = field
+
+            indicators.append((
+                "ip",
+                result["value"],
+                attributes,
+            ))
+
     # --------------------------------------------------------
-    # DOMAINS
+    # 5. DOMAINS
     # --------------------------------------------------------
 
-    for field in (
-        "domain",
-        "dns_query",
-        "fqdn",
-    ):
+    for field in RAW_DOMAIN_FIELDS:
         domain = normalize_domain(
             raw.get(field)
         )
 
         if domain:
-            indicators.append(
-                ("domain", domain, {
+            indicators.append((
+                "domain",
+                domain,
+                {
                     "source_field": field,
-                })
-            )
+                },
+            ))
 
     # --------------------------------------------------------
-    # URLS
+    # 6. URLS
     # --------------------------------------------------------
 
-    for field in (
-        "url",
-        "request_url",
-        "phishing_url",
-    ):
+    for field in RAW_URL_FIELDS:
         result = analyze_url(
             raw.get(field)
         )
 
-        if result:
-            indicators.append(
-                ("url", result["value"], result)
+        if not result:
+            continue
+
+        indicators.append((
+            "url",
+            result["value"],
+            {
+                **result,
+                "source_field": field,
+            },
+        ))
+
+        if result["domain"]:
+            indicators.append((
+                "domain",
+                result["domain"],
+                {
+                    "source_field": field,
+                    "derived_from": "url",
+                },
+            ))
+
+        if result["ip"]:
+            ip_result = analyze_ip(
+                result["ip"]
             )
 
-            if result["domain"]:
-                indicators.append(
-                    (
-                        "domain",
-                        result["domain"],
-                        {
-                            "source_field": field,
-                            "derived_from": "url",
-                        },
-                    )
-                )
-
-            if result["ip"]:
-                ip_result = analyze_ip(
-                    result["ip"]
-                )
-
-                if ip_result:
-                    indicators.append(
-                        (
-                            "ip",
-                            ip_result["value"],
-                            ip_result,
-                        )
-                    )
+            if ip_result:
+                indicators.append((
+                    "ip",
+                    ip_result["value"],
+                    {
+                        **ip_result,
+                        "source_field": field,
+                        "derived_from": "url",
+                    },
+                ))
 
     # --------------------------------------------------------
-    # EMAIL ADDRESSES
+    # 7. EMAIL ADDRESSES
     # --------------------------------------------------------
 
-    for field in (
-        "email",
-        "sender_email",
-        "recipient_email",
-    ):
+    for field in RAW_EMAIL_FIELDS:
         result = analyze_email(
             raw.get(field)
         )
 
-        if result:
-            indicators.append(
-                ("email", result["value"], result)
-            )
+        if not result:
+            continue
 
-            indicators.append(
-                (
-                    "domain",
-                    result["domain"],
-                    {
-                        "derived_from": "email",
-                        "source_field": field,
-                    },
-                )
-            )
+        indicators.append((
+            "email",
+            result["value"],
+            {
+                **result,
+                "source_field": field,
+            },
+        ))
+
+        indicators.append((
+            "domain",
+            result["domain"],
+            {
+                "derived_from": "email",
+                "source_field": field,
+            },
+        ))
 
     # --------------------------------------------------------
-    # SHA-256 HASHES
+    # 8. SHA-256 HASHES
     # --------------------------------------------------------
 
-    for field in (
-        "sha256",
-        "file_hash",
-    ):
+    for field in RAW_HASH_FIELDS:
         result = analyze_hash(
             raw.get(field)
         )
 
         if result:
-            indicators.append(
-                ("hash", result["value"], result)
-            )
+            indicators.append((
+                "hash",
+                result["value"],
+                {
+                    **result,
+                    "source_field": field,
+                },
+            ))
 
     # --------------------------------------------------------
-    # DEDUPLICATION
+    # 9. DEDUPLICATION
     # --------------------------------------------------------
 
     unique = []
     seen = set()
 
     for kind, value, attributes in indicators:
-        key = (kind, value)
+        key = (
+            kind,
+            value,
+        )
 
         if key in seen:
             continue
 
         seen.add(key)
 
-        unique.append(
-            (kind, value, attributes)
-        )
+        unique.append((
+            kind,
+            value,
+            attributes,
+        ))
 
         if len(unique) >= MAX_INDICATORS_PER_EVENT:
             break
@@ -657,27 +922,29 @@ def extract_event_indicators(event):
 # INDICATOR PRIORITIZATION
 # ============================================================
 
-def indicator_priority(indicator_type, attributes):
+def indicator_priority(
+    indicator_type,
+    attributes,
+):
     """
     Assign an investigative review priority.
 
-    This is NOT a threat reputation score.
-
-    The priority reflects the type of evidence
-    available for analyst review.
+    This is not a reputation score or
+    probability of malicious activity.
     """
 
-    if indicator_type == "hash":
-        return "review"
-
-    if indicator_type == "url":
-        return "review"
-
-    if indicator_type == "domain":
+    if indicator_type in {
+        "hash",
+        "url",
+        "domain",
+    }:
         return "review"
 
     if indicator_type == "ip":
-        if attributes.get("is_global"):
+        if (
+            isinstance(attributes, dict)
+            and attributes.get("is_global") is True
+        ):
             return "review"
 
         return "context"
@@ -689,13 +956,16 @@ def indicator_priority(indicator_type, attributes):
 # GRAPH STATISTICS
 # ============================================================
 
-def calculate_statistics(nodes, edges):
+def calculate_statistics(
+    nodes,
+    edges,
+):
     """
-    Generate graph statistics from actual graph data.
+    Generate statistics from actual graph data.
     """
 
     counts = Counter(
-        node["type"]
+        node.get("type", "unknown")
         for node in nodes
     )
 
@@ -720,18 +990,47 @@ def calculate_statistics(nodes, edges):
 
 def graph(case_id: str):
     """
-    Generate a locally grounded intelligence graph.
+    Generate an evidence-grounded intelligence graph.
 
     Compatible endpoint:
         GET /api/intelligence/{case_id}/graph
 
-    Returns None if the SIEM case does not exist.
+    Returns None if the SIEM investigation
+    case does not exist.
     """
 
-    chain = build_chain(case_id)
+    chain = build_chain(
+        case_id
+    )
 
     if chain is None:
         return None
+
+    if not isinstance(chain, dict):
+        raise ValueError(
+            "Correlation engine returned "
+            "an invalid investigation response."
+        )
+
+    chain_nodes = chain.get(
+        "nodes"
+    )
+
+    chain_edges = chain.get(
+        "edges"
+    )
+
+    if not isinstance(chain_nodes, list):
+        raise ValueError(
+            "Correlation engine returned "
+            "invalid event nodes."
+        )
+
+    if not isinstance(chain_edges, list):
+        raise ValueError(
+            "Correlation engine returned "
+            "invalid event relationships."
+        )
 
     builder = IntelligenceGraphBuilder()
 
@@ -741,36 +1040,73 @@ def graph(case_id: str):
     # 1. PROCESS SIEM EVENTS
     # --------------------------------------------------------
 
-    for event in chain.get("nodes", []):
+    for event in chain_nodes:
+        if not isinstance(event, dict):
+            continue
 
-        raw_event_id = str(
-            event.get("id", "")
+        raw_event_id = event.get(
+            "id"
         )
 
-        if not raw_event_id:
+        if (
+            raw_event_id is None
+            or isinstance(raw_event_id, bool)
+            or not isinstance(
+                raw_event_id,
+                (str, int),
+            )
+        ):
+            continue
+
+        raw_event_id = str(
+            raw_event_id
+        )
+
+        if not raw_event_id.strip():
             continue
 
         event_id = (
             "event:" + raw_event_id
         )
 
+        synthetic = is_synthetic_event(
+            event
+        )
+
         event_attributes = {
-            "timestamp": event.get("timestamp"),
+            "timestamp": event.get(
+                "timestamp"
+            ),
             "mitre_tactic": event.get(
                 "mitre_tactic"
             ),
             "mitre_technique": event.get(
                 "mitre_technique"
             ),
-            "severity": event.get("severity"),
+            "severity": event.get(
+                "severity"
+            ),
+            "risk_score": event.get(
+                "risk_score"
+            ),
             "is_seed": event.get(
                 "is_seed", False
+            ),
+            "synthetic": synthetic,
+            "evidence_origin": _event_origin(
+                event
+            ),
+            "scenario_id": event.get(
+                "scenario_id"
             ),
         }
 
         created = builder.add_node(
             event_id,
-            event.get("label", "unknown"),
+            event.get(
+                "label",
+                "unknown",
+            ),
             "event",
             event_attributes,
         )
@@ -787,8 +1123,9 @@ def graph(case_id: str):
         )
 
         for kind, value, attributes in indicators:
-
-            attributes = dict(attributes)
+            attributes = dict(
+                attributes
+            )
 
             attributes["review_priority"] = (
                 indicator_priority(
@@ -814,14 +1151,27 @@ def graph(case_id: str):
     # 3. ADD EVENT CORRELATION RELATIONSHIPS
     # --------------------------------------------------------
 
-    for edge in chain.get("edges", []):
+    for edge in chain_edges:
+        if not isinstance(edge, dict):
+            continue
+
+        source_id = edge.get(
+            "source"
+        )
+
+        target_id = edge.get(
+            "target"
+        )
+
+        if source_id is None or target_id is None:
+            continue
 
         source = (
-            "event:" + str(edge.get("source"))
+            "event:" + str(source_id)
         )
 
         target = (
-            "event:" + str(edge.get("target"))
+            "event:" + str(target_id)
         )
 
         builder.add_edge(
@@ -831,11 +1181,10 @@ def graph(case_id: str):
         )
 
     # --------------------------------------------------------
-    # 4. CONNECT URLS TO OBSERVED DOMAINS
+    # 4. CONNECT URLS TO OBSERVED DOMAINS / IPS
     # --------------------------------------------------------
 
     for node in list(builder.nodes):
-
         if node["type"] != "url":
             continue
 
@@ -846,7 +1195,9 @@ def graph(case_id: str):
         if not url_data:
             continue
 
-        domain = url_data.get("domain")
+        domain = url_data.get(
+            "domain"
+        )
 
         if domain:
             builder.add_edge(
@@ -855,7 +1206,9 @@ def graph(case_id: str):
                 "url_contains_domain",
             )
 
-        ip_value = url_data.get("ip")
+        ip_value = url_data.get(
+            "ip"
+        )
 
         if ip_value:
             builder.add_edge(
@@ -869,7 +1222,6 @@ def graph(case_id: str):
     # --------------------------------------------------------
 
     for node in list(builder.nodes):
-
         if node["type"] != "email":
             continue
 
@@ -887,7 +1239,7 @@ def graph(case_id: str):
         )
 
     # --------------------------------------------------------
-    # 6. GENERATE STATISTICS
+    # 6. GRAPH STATISTICS
     # --------------------------------------------------------
 
     statistics = calculate_statistics(
@@ -896,7 +1248,26 @@ def graph(case_id: str):
     )
 
     # --------------------------------------------------------
-    # 7. RETURN GRAPH
+    # 7. INDICATOR OBSERVATION SUMMARY
+    # --------------------------------------------------------
+
+    indicator_summary = []
+
+    for identifier, event_ids in sorted(
+        observed_indicators.items()
+    ):
+        indicator_summary.append({
+            "id": identifier,
+            "observed_in_event_ids": sorted(
+                event_ids
+            ),
+            "observation_count": len(
+                event_ids
+            ),
+        })
+
+    # --------------------------------------------------------
+    # 8. RETURN FRONTEND-COMPATIBLE GRAPH
     # --------------------------------------------------------
 
     return {
@@ -904,19 +1275,8 @@ def graph(case_id: str):
         "nodes": builder.nodes,
         "edges": builder.edges,
         "statistics": statistics,
-        "indicators": [
-            {
-                "id": identifier,
-                "observed_in_event_ids": sorted(
-                    event_ids
-                ),
-                "observation_count": len(
-                    event_ids
-                ),
-            }
-            for identifier, event_ids
-            in sorted(observed_indicators.items())
-        ],
+        "indicators": indicator_summary,
+
         "limits": {
             "max_nodes": MAX_GRAPH_NODES,
             "max_edges": MAX_GRAPH_EDGES,
@@ -924,19 +1284,100 @@ def graph(case_id: str):
                 MAX_INDICATORS_PER_EVENT
             ),
         },
+
         "truncated": {
             "nodes": builder.truncated_nodes,
             "edges": builder.truncated_edges,
         },
+
         "provenance": (
             "Locally ingested SIEM event evidence only"
         ),
+
         "external_lookup_performed": False,
+
         "notice": (
             "This graph contains observed indicators "
-            "and inferred relationships. It is not "
-            "a live DNS, RDAP, certificate, malware "
-            "reputation or threat intelligence lookup. "
-            "Indicators are not automatically malicious."
+            "and inferred investigative relationships. "
+            "It is not a live DNS, RDAP, certificate, "
+            "malware reputation, or threat intelligence "
+            "lookup. Indicators are not automatically "
+            "malicious, and relationships do not prove "
+            "attack causality."
         ),
+
+        "engine_version": ENGINE_VERSION,
+
+        "evidence_summary": {
+            "total_source_events": len(
+                chain_nodes
+            ),
+            "represented_event_nodes": (
+                statistics["event_nodes"]
+            ),
+            "represented_indicators": (
+                statistics["indicator_nodes"]
+            ),
+            "synthetic_events": sum(
+                1
+                for event in chain_nodes
+                if isinstance(event, dict)
+                and is_synthetic_event(event)
+            ),
+            "source_logs_verified": False,
+            "correlation_method": chain.get(
+                "method"
+            ),
+        },
     }
+
+
+# ============================================================
+# CAPABILITIES
+# ============================================================
+
+def capabilities():
+    return {
+        "engine": "osint_intelligence_graph",
+        "version": ENGINE_VERSION,
+        "mode": "local_evidence_analysis",
+
+        "features": [
+            "SIEM case integration",
+            "IPv4 and IPv6 indicators",
+            "Domain validation",
+            "URL parsing",
+            "Email indicator extraction",
+            "SHA-256 hash indicators",
+            "Hostname and username entities",
+            "Event-to-indicator relationships",
+            "URL-to-domain relationships",
+            "Email-to-domain relationships",
+            "Event correlation relationships",
+            "Evidence provenance",
+            "Synthetic evidence labeling",
+            "MITRE ATT&CK annotations",
+            "Graph statistics",
+            "Bounded graph generation",
+            "Indicator review prioritization",
+        ],
+
+        "limits": {
+            "max_graph_nodes": MAX_GRAPH_NODES,
+            "max_graph_edges": MAX_GRAPH_EDGES,
+            "max_indicators_per_event": (
+                MAX_INDICATORS_PER_EVENT
+            ),
+        },
+
+        "external_osint_collection": False,
+        "active_scanning": False,
+        "reputation_lookup": False,
+        "synthetic_evidence_generation": False,
+        "causal_inference": False,
+    }
+
+
+# ============================================================
+# END OF FILE
+# ============================================================

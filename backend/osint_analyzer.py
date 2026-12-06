@@ -1,572 +1,158 @@
-# ============================================================
-# File Name: osint_analyzer.py
-# Project: AI-Powered Cybersecurity Simulator with
-#          OSINT-Based Phishing Detection
-# Description:
-# Performs advanced real passive OSINT enrichment using DNS,
-# IP classification, reverse DNS, IP RDAP/network registration,
-# SPF/DMARC and evidence coverage. Domain RDAP, SSL/TLS and
-# threat intelligence remain in their dedicated backend modules.
-# No exploitation, scanning or active attack is performed.
-# ============================================================
 
-import base64
+"""
+CyberLab AI - Advanced Passive OSINT Analyzer
+==============================================
+
+File: backend/osint_analyzer.py
+Version: 3.1.0
+
+Features:
+- DNS A, AAAA, NS, MX, TXT, CNAME, CAA
+- SPF and DMARC discovery
+- Public IP classification
+- Reverse DNS
+- Public IP RDAP registration
+- Passive evidence collection
+- Evidence coverage assessment
+- SOC correlation interface
+
+Compatibility:
+    analyze_host(host, url=None)
+    correlation_view(result)
+    capabilities()
+
+No port scanning, exploitation, or target HTTP probing.
+
+Domain registration, SSL/TLS, and threat intelligence
+remain in their dedicated backend modules.
+"""
+
+from __future__ import annotations
+
 import ipaddress
-import os
+import logging
+import re
 import socket
-import ssl
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
+import dns.exception
 import dns.resolver
 import requests
 
 
-# ------------------------------------------------------------
+ENGINE_VERSION = "3.1.0"
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "CyberLab-AI-Passive-OSINT/3.1"
+
+MAX_IPS = 12
+MAX_RECORDS = 30
+
+RDAP_TIMEOUT = (3, 7)
+
+
+# ============================================================
+# HOST VALIDATION
+# ============================================================
+
+def _validate_host(host):
+    if not isinstance(host, str):
+        raise ValueError("Host must be a string.")
+
+    value = host.strip()
+
+    if not value:
+        raise ValueError("Host is required.")
+
+    if len(value) > 2048:
+        raise ValueError("Host input is too long.")
+
+    if "://" in value:
+        parsed = urlsplit(value)
+    else:
+        parsed = urlsplit("//" + value)
+
+    if parsed.username is not None:
+        raise ValueError(
+            "Credentials in host input are not supported."
+        )
+
+    if parsed.password is not None:
+        raise ValueError(
+            "Credentials in host input are not supported."
+        )
+
+    try:
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            "Invalid hostname or port."
+        ) from exc
+
+    if not hostname:
+        raise ValueError("A valid hostname is required.")
+
+    hostname = hostname.strip().lower().rstrip(".")
+
+    if "%" in hostname:
+        raise ValueError(
+            "Scoped IP addresses are not supported."
+        )
+
+    try:
+        return str(ipaddress.ip_address(hostname))
+    except ValueError:
+        pass
+
+    try:
+        hostname = hostname.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError(
+            "Invalid internationalized hostname."
+        ) from exc
+
+    if len(hostname) > 253:
+        raise ValueError("Hostname is too long.")
+
+    labels = hostname.split(".")
+
+    pattern = re.compile(
+        r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    )
+
+    if not all(pattern.fullmatch(label) for label in labels):
+        raise ValueError(
+            "Hostname contains invalid characters."
+        )
+
+    return hostname
+
+
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_public_ip(ip):
+    try:
+        return ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
+def _utc_now():
+    return datetime.now(timezone.utc)
+
+
+# ============================================================
 # DNS LOOKUP
-# ------------------------------------------------------------
-
-def _dns(name, rtype):
-
-    try:
-
-        resolver = dns.resolver.Resolver()
-
-        resolver.lifetime = 3.0
-        resolver.timeout = 2.0
-
-        answers = resolver.resolve(
-            name,
-            rtype
-        )
-
-        results = []
-
-        for answer in answers:
-
-            value = str(answer).rstrip(".")
-
-            results.append(value)
-
-        return results[:20]
-
-    except Exception:
-
-        return []
-
-
-# ------------------------------------------------------------
-# IP ANALYSIS
-# ------------------------------------------------------------
-
-def _ip_info(ip):
-
-    result = {
-        "ip": ip,
-        "scope": "unknown",
-        "reverse_dns": None,
-        "version": None,
-        "is_private": False,
-        "is_global": False
-    }
-
-    try:
-
-        obj = ipaddress.ip_address(ip)
-
-        result["version"] = obj.version
-        result["is_private"] = obj.is_private
-        result["is_global"] = obj.is_global
-
-        if obj.is_loopback:
-            result["scope"] = "loopback"
-
-        elif obj.is_private:
-            result["scope"] = "private"
-
-        elif obj.is_reserved:
-            result["scope"] = "reserved"
-
-        elif obj.is_multicast:
-            result["scope"] = "multicast"
-
-        elif obj.is_global:
-            result["scope"] = "public"
-
-    except Exception:
-
-        pass
-
-    try:
-
-        reverse = socket.gethostbyaddr(
-            ip
-        )[0]
-
-        result["reverse_dns"] = reverse
-
-    except Exception:
-
-        pass
-
-    return result
-
-
-# ------------------------------------------------------------
-# RDAP DOMAIN REGISTRATION LOOKUP
-# ------------------------------------------------------------
-
-def _rdap_domain(host):
-
-    result = {
-        "lookup_performed": False,
-        "domain": host,
-        "registrar": None,
-        "registration_date": None,
-        "expiration_date": None,
-        "domain_age_days": None,
-        "status": [],
-        "nameservers": [],
-        "error": None
-    }
-
-    try:
-
-        url = (
-            "https://rdap.org/domain/"
-            + host
-        )
-
-        response = requests.get(
-            url,
-            timeout=6,
-            headers={
-                "User-Agent":
-                    "Defensive-OSINT-Research/1.0"
-            }
-        )
-
-        result["lookup_performed"] = True
-
-        if response.status_code != 200:
-
-            result["error"] = (
-                f"RDAP HTTP "
-                f"{response.status_code}"
-            )
-
-            return result
-
-        data = response.json()
-
-        result["status"] = (
-            data.get("status", [])
-        )
-
-        ns = []
-
-        for item in data.get(
-            "nameservers",
-            []
-        ):
-
-            name = item.get(
-                "ldhName"
-            )
-
-            if name:
-                ns.append(name)
-
-        result["nameservers"] = ns
-
-        events = data.get(
-            "events",
-            []
-        )
-
-        for event in events:
-
-            action = (
-                event.get(
-                    "eventAction",
-                    ""
-                )
-                .lower()
-            )
-
-            date_value = event.get(
-                "eventDate"
-            )
-
-            if not date_value:
-                continue
-
-            if action in {
-                "registration",
-                "registered"
-            }:
-
-                result[
-                    "registration_date"
-                ] = date_value
-
-                try:
-
-                    dt = datetime.fromisoformat(
-                        date_value.replace(
-                            "Z",
-                            "+00:00"
-                        )
-                    )
-
-                    age = (
-                        datetime.now(
-                            timezone.utc
-                        )
-                        - dt
-                    ).days
-
-                    result[
-                        "domain_age_days"
-                    ] = age
-
-                except Exception:
-                    pass
-
-            elif action in {
-                "expiration",
-                "expiry"
-            }:
-
-                result[
-                    "expiration_date"
-                ] = date_value
-
-        entities = data.get(
-            "entities",
-            []
-        )
-
-        for entity in entities:
-
-            roles = entity.get(
-                "roles",
-                []
-            )
-
-            if "registrar" not in roles:
-                continue
-
-            vcard = entity.get(
-                "vcardArray"
-            )
-
-            if (
-                isinstance(vcard, list)
-                and len(vcard) > 1
-            ):
-
-                for field in vcard[1]:
-
-                    if (
-                        isinstance(field, list)
-                        and field[0] == "fn"
-                    ):
-
-                        result["registrar"] = (
-                            field[3]
-                        )
-
-                        break
-
-    except Exception as e:
-
-        result["error"] = str(e)[:160]
-
-    return result
-
-
-# ------------------------------------------------------------
-# SSL CERTIFICATE METADATA
-# ------------------------------------------------------------
-
-def _ssl_info(host):
-
-    result = {
-        "checked": False,
-        "valid": None,
-        "issuer": None,
-        "subject": None,
-        "serial_number": None,
-        "version": None,
-        "not_before": None,
-        "not_after": None,
-        "days_remaining": None,
-        "expired": None,
-        "error": None
-    }
-
-    try:
-
-        context = ssl.create_default_context()
-
-        with socket.create_connection(
-            (host, 443),
-            timeout=5
-        ) as sock:
-
-            with context.wrap_socket(
-                sock,
-                server_hostname=host
-            ) as secure_sock:
-
-                cert = secure_sock.getpeercert()
-
-                result["checked"] = True
-                result["valid"] = True
-
-                cipher = (
-                    secure_sock.cipher()
-                )
-
-                result["tls_cipher"] = (
-                    cipher[0]
-                    if cipher
-                    else None
-                )
-
-                result["version"] = (
-                    secure_sock.version()
-                )
-
-                issuer = dict(
-                    x[0]
-                    for x
-                    in cert.get(
-                        "issuer",
-                        []
-                    )
-                )
-
-                subject = dict(
-                    x[0]
-                    for x
-                    in cert.get(
-                        "subject",
-                        []
-                    )
-                )
-
-                result["issuer"] = (
-                    issuer.get(
-                        "organizationName"
-                    )
-                    or issuer.get(
-                        "commonName"
-                    )
-                )
-
-                result["subject"] = (
-                    subject.get(
-                        "commonName"
-                    )
-                )
-
-                result["serial_number"] = (
-                    cert.get(
-                        "serialNumber"
-                    )
-                )
-
-                not_before = cert.get(
-                    "notBefore"
-                )
-
-                not_after = cert.get(
-                    "notAfter"
-                )
-
-                result["not_before"] = (
-                    not_before
-                )
-
-                result["not_after"] = (
-                    not_after
-                )
-
-                if not_after:
-
-                    expiry_ts = (
-                        ssl.cert_time_to_seconds(
-                            not_after
-                        )
-                    )
-
-                    now_ts = (
-                        datetime.now(
-                            timezone.utc
-                        ).timestamp()
-                    )
-
-                    remaining = int(
-                        (
-                            expiry_ts
-                            - now_ts
-                        )
-                        / 86400
-                    )
-
-                    result[
-                        "days_remaining"
-                    ] = remaining
-
-                    result["expired"] = (
-                        remaining < 0
-                    )
-
-    except Exception as e:
-
-        result["checked"] = True
-        result["valid"] = False
-        result["error"] = str(e)[:160]
-
-    return result
-
-
-# ------------------------------------------------------------
-# VIRUSTOTAL URL REPUTATION
-# ------------------------------------------------------------
-
-def _virustotal(url):
-
-    key = os.getenv(
-        "VT_API_KEY",
-        ""
-    ).strip()
-
-    if not key:
-
-        return {
-            "lookup_performed": False,
-            "configured": False,
-            "status": "Not configured",
-            "malicious_detections": None,
-            "suspicious_detections": None,
-            "harmless": None,
-            "undetected": None
-        }
-
-    try:
-
-        url_id = (
-            base64
-            .urlsafe_b64encode(
-                url.encode()
-            )
-            .decode()
-            .strip("=")
-        )
-
-        response = requests.get(
-            (
-                "https://www.virustotal.com"
-                "/api/v3/urls/"
-                + url_id
-            ),
-            headers={
-                "x-apikey": key
-            },
-            timeout=7
-        )
-
-        if response.status_code == 200:
-
-            attrs = (
-                response.json()
-                ["data"]
-                ["attributes"]
-            )
-
-            stats = attrs.get(
-                "last_analysis_stats",
-                {}
-            )
-
-            return {
-                "lookup_performed": True,
-                "configured": True,
-                "status": "Checked",
-                "malicious_detections":
-                    stats.get(
-                        "malicious",
-                        0
-                    ),
-                "suspicious_detections":
-                    stats.get(
-                        "suspicious",
-                        0
-                    ),
-                "harmless":
-                    stats.get(
-                        "harmless",
-                        0
-                    ),
-                "undetected":
-                    stats.get(
-                        "undetected",
-                        0
-                    ),
-                "reputation":
-                    attrs.get(
-                        "reputation"
-                    ),
-                "categories":
-                    attrs.get(
-                        "categories",
-                        {}
-                    )
-            }
-
-        if response.status_code == 404:
-
-            return {
-                "lookup_performed": True,
-                "configured": True,
-                "status":
-                    "No existing VirusTotal report",
-                "malicious_detections": None,
-                "suspicious_detections": None
-            }
-
-        return {
-            "lookup_performed": True,
-            "configured": True,
-            "status": (
-                "VirusTotal HTTP "
-                + str(
-                    response.status_code
-                )
-            ),
-            "malicious_detections": None,
-            "suspicious_detections": None
-        }
-
-    except Exception as e:
-
-        return {
-            "lookup_performed": False,
-            "configured": True,
-            "status": "Check failed",
-            "error": str(e)[:160],
-            "malicious_detections": None,
-            "suspicious_detections": None
-        }
-
-
-
-# ------------------------------------------------------------
-# ADVANCED DNS / EMAIL SECURITY HELPERS
-# ------------------------------------------------------------
+# ============================================================
 
 def _dns_detailed(name, rtype):
     result = {
@@ -575,18 +161,18 @@ def _dns_detailed(name, rtype):
         "lookup_performed": False,
         "status": "Unavailable",
         "records": [],
-        "error": None
+        "error": None,
     }
 
     try:
         resolver = dns.resolver.Resolver()
-        resolver.lifetime = 4.0
         resolver.timeout = 2.0
+        resolver.lifetime = 4.0
 
         answers = resolver.resolve(
             name,
             rtype,
-            raise_on_no_answer=False
+            raise_on_no_answer=False,
         )
 
         result["lookup_performed"] = True
@@ -595,19 +181,28 @@ def _dns_detailed(name, rtype):
             result["status"] = "No answer"
             return result
 
-        values = []
+        records = []
 
         for answer in answers:
-            value = str(answer).rstrip(".")
+            if rtype == "TXT":
+                strings = getattr(answer, "strings", None)
 
-            if value not in values:
-                values.append(value)
+                if strings is not None:
+                    value = "".join(
+                        part.decode("utf-8", errors="replace")
+                        for part in strings
+                    )
+                else:
+                    value = str(answer).strip('"')
+            else:
+                value = str(answer).rstrip(".")
 
-        result["records"] = values[:30]
+            if value not in records:
+                records.append(value)
+
+        result["records"] = records[:MAX_RECORDS]
         result["status"] = (
-            "Resolved"
-            if values
-            else "No answer"
+            "Resolved" if records else "No answer"
         )
 
     except dns.resolver.NXDOMAIN:
@@ -623,86 +218,174 @@ def _dns_detailed(name, rtype):
         result["status"] = "No nameserver response"
         result["error"] = str(exc)[:200]
 
+    except dns.exception.Timeout:
+        result["status"] = "Timeout"
+        result["error"] = "DNS request timed out"
+
     except Exception as exc:
+        logger.debug(
+            "DNS lookup failed",
+            exc_info=True,
+        )
         result["status"] = "Lookup failed"
-        result["error"] = str(exc)[:200]
+        result["error"] = type(exc).__name__
 
     return result
 
 
+def _dns(name, rtype):
+    return _dns_detailed(
+        name,
+        rtype,
+    )["records"][:20]
+
+
 def _normalize_txt(records):
-    output = []
+    result = []
 
     for value in records:
         cleaned = (
             str(value)
             .replace('" "', "")
             .strip('"')
+            .strip()
         )
 
-        if cleaned not in output:
-            output.append(cleaned)
+        if cleaned and cleaned not in result:
+            result.append(cleaned)
 
-    return output
+    return result
 
+
+# ============================================================
+# EMAIL SECURITY
+# ============================================================
 
 def _email_security(host, txt_records):
-    spf = [
+    spf_records = [
         value
         for value in txt_records
         if value.lower().startswith("v=spf1")
     ]
 
-    dmarc_query = _dns_detailed(
-        "_dmarc." + host,
-        "TXT"
-    )
-
-    dmarc_records = _normalize_txt(
-        dmarc_query.get("records", [])
-    )
+    if _is_ip(host):
+        dmarc_query = {
+            "lookup_performed": False,
+            "status": "Not applicable",
+            "records": [],
+            "error": None,
+        }
+    else:
+        dmarc_query = _dns_detailed(
+            "_dmarc." + host,
+            "TXT",
+        )
 
     dmarc_records = [
         value
-        for value in dmarc_records
+        for value in _normalize_txt(
+            dmarc_query.get("records", [])
+        )
         if value.lower().startswith("v=dmarc1")
     ]
 
     policy = None
 
     for record in dmarc_records:
-        for part in record.split(";"):
-            part = part.strip()
+        for component in record.split(";"):
+            component = component.strip()
 
-            if part.lower().startswith("p="):
-                policy = part.split("=", 1)[1].strip()
+            if component.lower().startswith("p="):
+                policy = (
+                    component.split("=", 1)[1]
+                    .strip()
+                    .lower()
+                )
                 break
+
+        if policy is not None:
+            break
 
     return {
         "spf": {
-            "present": bool(spf),
-            "records": spf
+            "present": bool(spf_records),
+            "records": spf_records,
         },
         "dmarc": {
-            "lookup_performed":
-                dmarc_query.get("lookup_performed", False),
-            "status":
-                dmarc_query.get("status"),
-            "present":
-                bool(dmarc_records),
-            "policy":
-                policy,
-            "records":
-                dmarc_records,
-            "error":
-                dmarc_query.get("error")
-        }
+            "lookup_performed": dmarc_query[
+                "lookup_performed"
+            ],
+            "status": dmarc_query["status"],
+            "present": bool(dmarc_records),
+            "policy": policy,
+            "records": dmarc_records,
+            "error": dmarc_query["error"],
+        },
     }
 
 
-# ------------------------------------------------------------
-# IP RDAP / NETWORK REGISTRATION
-# ------------------------------------------------------------
+# ============================================================
+# IP CLASSIFICATION
+# ============================================================
+
+def _ip_scope(obj):
+    if obj.is_loopback:
+        return "loopback"
+
+    if obj.is_link_local:
+        return "link_local"
+
+    if obj.is_multicast:
+        return "multicast"
+
+    if obj.is_unspecified:
+        return "unspecified"
+
+    if obj.is_reserved:
+        return "reserved"
+
+    if obj.is_global:
+        return "public"
+
+    if obj.is_private:
+        return "private"
+
+    return "non_public"
+
+
+def _ip_info(ip):
+    obj = ipaddress.ip_address(ip)
+
+    result = {
+        "ip": str(obj),
+        "scope": _ip_scope(obj),
+        "reverse_dns": None,
+        "version": obj.version,
+        "is_private": obj.is_private,
+        "is_global": obj.is_global,
+        "is_loopback": obj.is_loopback,
+        "is_reserved": obj.is_reserved,
+        "is_multicast": obj.is_multicast,
+        "is_link_local": obj.is_link_local,
+        "is_unspecified": obj.is_unspecified,
+    }
+
+    # Reverse DNS is only attempted for public IPs.
+    # This avoids querying private/internal addresses.
+    if obj.is_global:
+        try:
+            result["reverse_dns"] = (
+                socket.gethostbyaddr(str(obj))[0]
+            )
+        except (OSError, socket.herror):
+            pass
+
+    return result
+
+
+# ============================================================
+# PUBLIC IP RDAP
+# ============================================================
 
 def _ip_rdap(ip):
     result = {
@@ -719,25 +402,25 @@ def _ip_rdap(ip):
         "parent_handle": None,
         "entities": [],
         "events": [],
-        "error": None
+        "error": None,
     }
 
+    if not _is_public_ip(ip):
+        result["status"] = "Skipped for non-public IP"
+        return result
+
     try:
-        obj = ipaddress.ip_address(ip)
-
-        if not obj.is_global:
-            result["status"] = "Skipped for non-public IP"
-            return result
-
         response = requests.get(
             "https://rdap.org/ip/" + ip,
-            timeout=7,
             headers={
-                "User-Agent":
-                    "CyberLab-AI-Passive-OSINT/2.0",
-                "Accept":
-                    "application/rdap+json, application/json"
-            }
+                "User-Agent": USER_AGENT,
+                "Accept": (
+                    "application/rdap+json, "
+                    "application/json"
+                ),
+            },
+            timeout=RDAP_TIMEOUT,
+            allow_redirects=True,
         )
 
         result["lookup_performed"] = True
@@ -750,6 +433,9 @@ def _ip_rdap(ip):
 
         data = response.json()
 
+        if not isinstance(data, dict):
+            raise ValueError("Invalid RDAP response")
+
         result.update({
             "status": "Checked",
             "handle": data.get("handle"),
@@ -758,140 +444,121 @@ def _ip_rdap(ip):
             "start_address": data.get("startAddress"),
             "end_address": data.get("endAddress"),
             "country": data.get("country"),
-            "parent_handle": data.get("parentHandle")
+            "parent_handle": data.get("parentHandle"),
         })
 
-        entities = []
-
-        for entity in data.get("entities", [])[:15]:
-            if not isinstance(entity, dict):
-                continue
-
-            entities.append({
+        result["entities"] = [
+            {
                 "handle": entity.get("handle"),
-                "roles": entity.get("roles", [])
-            })
-
-        result["entities"] = entities
+                "roles": entity.get("roles", []),
+            }
+            for entity in data.get("entities", [])[:15]
+            if isinstance(entity, dict)
+        ]
 
         result["events"] = [
             {
-                "action": item.get("eventAction"),
-                "date": item.get("eventDate")
+                "action": event.get("eventAction"),
+                "date": event.get("eventDate"),
             }
-            for item in data.get("events", [])[:15]
-            if isinstance(item, dict)
+            for event in data.get("events", [])[:15]
+            if isinstance(event, dict)
         ]
 
     except requests.Timeout:
         result["status"] = "Timeout"
         result["error"] = "IP RDAP request timed out"
 
-    except Exception as exc:
+    except requests.RequestException as exc:
         result["status"] = "Lookup failed"
-        result["error"] = str(exc)[:200]
+        result["error"] = type(exc).__name__
+
+    except (ValueError, TypeError, KeyError) as exc:
+        result["status"] = "Invalid response"
+        result["error"] = type(exc).__name__
 
     return result
 
 
 def _advanced_ip_info(ip):
     result = _ip_info(ip)
-
-    try:
-        obj = ipaddress.ip_address(ip)
-
-        result["is_loopback"] = obj.is_loopback
-        result["is_reserved"] = obj.is_reserved
-        result["is_multicast"] = obj.is_multicast
-        result["is_link_local"] = obj.is_link_local
-        result["is_unspecified"] = obj.is_unspecified
-
-    except Exception:
-        result["is_loopback"] = False
-        result["is_reserved"] = False
-        result["is_multicast"] = False
-        result["is_link_local"] = False
-        result["is_unspecified"] = False
-
     rdap = _ip_rdap(ip)
 
-    result["rdap"] = rdap
-    result["network_handle"] = rdap.get("handle")
-    result["network_name"] = rdap.get("network_name")
-    result["network_type"] = rdap.get("network_type")
-    result["network_start"] = rdap.get("start_address")
-    result["network_end"] = rdap.get("end_address")
-    result["country"] = rdap.get("country")
+    result.update({
+        "rdap": rdap,
+        "network_handle": rdap["handle"],
+        "network_name": rdap["network_name"],
+        "network_type": rdap["network_type"],
+        "network_start": rdap["start_address"],
+        "network_end": rdap["end_address"],
+        "country": rdap["country"],
+    })
 
     return result
 
 
-# ------------------------------------------------------------
-# MAIN ADVANCED PASSIVE OSINT ANALYSIS
-# ------------------------------------------------------------
+# ============================================================
+# MAIN PASSIVE OSINT ANALYSIS
+# ============================================================
 
 def analyze_host(host, url=None):
-    started_at = datetime.now(timezone.utc)
+    started_at = _utc_now()
+    host = _validate_host(host)
 
-    host = str(host or "").strip().lower().rstrip(".")
+    record_types = (
+        "A", "AAAA", "NS", "MX",
+        "TXT", "CNAME", "CAA",
+    )
 
-    if not host:
-        raise ValueError("Host is required.")
-
-    if "://" in host:
-        parsed = urlparse(host)
-        host = (parsed.hostname or "").lower()
-
-    if not host:
-        raise ValueError("A valid host is required.")
-
-    # DNS queries with real per-query status.
-    queries = {
-        "A": _dns_detailed(host, "A"),
-        "AAAA": _dns_detailed(host, "AAAA"),
-        "NS": _dns_detailed(host, "NS"),
-        "MX": _dns_detailed(host, "MX"),
-        "TXT": _dns_detailed(host, "TXT"),
-        "CNAME": _dns_detailed(host, "CNAME"),
-        "CAA": _dns_detailed(host, "CAA")
-    }
+    if _is_ip(host):
+        queries = {
+            record_type: {
+                "query": host,
+                "record_type": record_type,
+                "lookup_performed": False,
+                "status": "Not applicable to IP literal",
+                "records": [],
+                "error": None,
+            }
+            for record_type in record_types
+        }
+    else:
+        queries = {
+            record_type: _dns_detailed(
+                host,
+                record_type,
+            )
+            for record_type in record_types
+        }
 
     txt_records = _normalize_txt(
-        queries["TXT"].get("records", [])
+        queries["TXT"]["records"]
     )
 
     email_security = _email_security(
         host,
-        txt_records
+        txt_records,
     )
 
     dns_data = {
         "lookup_performed": any(
-            item.get("lookup_performed") is True
-            for item in queries.values()
+            query["lookup_performed"]
+            for query in queries.values()
         ),
-        "a_records":
-            queries["A"].get("records", []),
-        "aaaa_records":
-            queries["AAAA"].get("records", []),
-        "ns_records":
-            queries["NS"].get("records", []),
-        "mx_records":
-            queries["MX"].get("records", []),
-        "txt_records":
-            txt_records,
-        "cname_records":
-            queries["CNAME"].get("records", []),
-        "caa_records":
-            queries["CAA"].get("records", []),
+        "a_records": queries["A"]["records"],
+        "aaaa_records": queries["AAAA"]["records"],
+        "ns_records": queries["NS"]["records"],
+        "mx_records": queries["MX"]["records"],
+        "txt_records": txt_records,
+        "cname_records": queries["CNAME"]["records"],
+        "caa_records": queries["CAA"]["records"],
         "query_status": {
-            key: value.get("status")
-            for key, value in queries.items()
+            name: query["status"]
+            for name, query in queries.items()
         },
-        "queries": queries
+        "queries": queries,
     }
 
-    # Resolve addresses from DNS and socket resolver.
     ips = (
         dns_data["a_records"]
         + dns_data["aaaa_records"]
@@ -899,49 +566,58 @@ def analyze_host(host, url=None):
 
     socket_error = None
 
-    try:
-        records = socket.getaddrinfo(host, None)
+    if _is_ip(host):
+        ips = [host]
 
-        for record in records:
-            address = record[4][0]
+    else:
+        try:
+            address_records = socket.getaddrinfo(
+                host,
+                None,
+                type=socket.SOCK_STREAM,
+            )
 
-            if address not in ips:
-                ips.append(address)
+            for record in address_records:
+                address = record[4][0]
 
-    except Exception as exc:
-        socket_error = str(exc)[:200]
+                if address not in ips:
+                    ips.append(address)
+
+        except OSError as exc:
+            socket_error = type(exc).__name__
 
     valid_ips = []
 
     for ip in ips:
         try:
-            ipaddress.ip_address(ip)
+            normalized = str(
+                ipaddress.ip_address(ip)
+            )
 
-            if ip not in valid_ips:
-                valid_ips.append(ip)
+            if normalized not in valid_ips:
+                valid_ips.append(normalized)
 
         except ValueError:
-            pass
+            continue
 
-    ips = valid_ips[:12]
+    ips = valid_ips[:MAX_IPS]
 
     ip_details = [
         _advanced_ip_info(ip)
         for ip in ips
     ]
 
-    public_networks = []
-
+    networks = []
     countries = []
     reverse_hosts = []
 
     for item in ip_details:
-        network_name = item.get("network_name")
+        network = item.get("network_name")
         country = item.get("country")
         reverse = item.get("reverse_dns")
 
-        if network_name and network_name not in public_networks:
-            public_networks.append(network_name)
+        if network and network not in networks:
+            networks.append(network)
 
         if country and country not in countries:
             countries.append(country)
@@ -953,18 +629,25 @@ def analyze_host(host, url=None):
 
     if ips:
         evidence.append({
-            "source": "DNS",
-            "finding": "Host resolved successfully",
+            "source": "DNS" if not _is_ip(host)
+                      else "IP Input",
+            "finding": (
+                "Host resolved successfully"
+                if not _is_ip(host)
+                else "IP address supplied"
+            ),
             "value": ips,
-            "severity": "info"
+            "severity": "info",
         })
 
     elif dns_data["lookup_performed"]:
         evidence.append({
             "source": "DNS",
-            "finding": "No A/AAAA address was returned",
+            "finding": (
+                "No A/AAAA address was returned"
+            ),
             "value": host,
-            "severity": "medium"
+            "severity": "info",
         })
 
     if dns_data["mx_records"]:
@@ -972,7 +655,7 @@ def analyze_host(host, url=None):
             "source": "DNS",
             "finding": "Mail infrastructure detected",
             "value": dns_data["mx_records"],
-            "severity": "info"
+            "severity": "info",
         })
 
     if email_security["spf"]["present"]:
@@ -980,7 +663,7 @@ def analyze_host(host, url=None):
             "source": "Email Security",
             "finding": "SPF record detected",
             "value": email_security["spf"]["records"],
-            "severity": "info"
+            "severity": "info",
         })
 
     if email_security["dmarc"]["present"]:
@@ -988,16 +671,16 @@ def analyze_host(host, url=None):
             "source": "Email Security",
             "finding": "DMARC record detected",
             "value": email_security["dmarc"]["policy"],
-            "severity": "info"
+            "severity": "info",
         })
 
     non_public = [
         {
-            "ip": item.get("ip"),
-            "scope": item.get("scope")
+            "ip": item["ip"],
+            "scope": item["scope"],
         }
         for item in ip_details
-        if item.get("scope") != "public"
+        if not item["is_global"]
     ]
 
     if non_public:
@@ -1005,180 +688,235 @@ def analyze_host(host, url=None):
             "source": "IP Analysis",
             "finding": "Non-public IP scope observed",
             "value": non_public,
-            "severity": "medium"
+            "severity": "info",
         })
 
     if reverse_hosts:
         evidence.append({
             "source": "Reverse DNS",
-            "finding": "PTR/reverse DNS hostname observed",
+            "finding": "PTR hostname observed",
             "value": reverse_hosts,
-            "severity": "info"
+            "severity": "info",
         })
 
+    successful_rdap = any(
+        item["rdap"]["status"] == "Checked"
+        for item in ip_details
+    )
+
     coverage_checks = {
-        "dns":
-            dns_data["lookup_performed"],
-        "ip_resolution":
-            bool(ips),
-        "reverse_dns":
-            bool(reverse_hosts),
-        "ip_rdap":
+        "dns": (
             any(
-                item.get("rdap", {}).get(
-                    "lookup_performed"
-                ) is True
-                for item in ip_details
-            ),
-        "email_security_dns":
-            (
-                email_security["spf"]["present"]
-                or
-                email_security["dmarc"]["present"]
+                query["status"] == "Resolved"
+                for query in queries.values()
             )
+        ),
+        "ip_resolution": bool(ips),
+        "reverse_dns": bool(reverse_hosts),
+        "ip_rdap": successful_rdap,
+        "email_security_dns": (
+            email_security["spf"]["present"]
+            or email_security["dmarc"]["present"]
+        ),
     }
 
-    completed_checks = sum(
-        1
-        for value in coverage_checks.values()
-        if value
+    # Not all checks apply to every host.
+    applicable = {
+        "dns": not _is_ip(host),
+        "ip_resolution": True,
+        "reverse_dns": any(
+            _is_public_ip(ip)
+            for ip in ips
+        ),
+        "ip_rdap": any(
+            _is_public_ip(ip)
+            for ip in ips
+        ),
+        "email_security_dns": not _is_ip(host),
+    }
+
+    eligible = sum(applicable.values())
+
+    completed = sum(
+        bool(coverage_checks[name])
+        for name in coverage_checks
+        if applicable[name]
     )
 
     coverage_score = round(
-        completed_checks
-        / len(coverage_checks)
-        * 100
+        completed / eligible * 100
+        if eligible
+        else 0
     )
 
-    completed_at = datetime.now(timezone.utc)
+    completed_at = _utc_now()
+
+    lookup_performed = (
+        dns_data["lookup_performed"]
+        or bool(ips)
+    )
 
     return {
-        "lookup_performed": (
-            dns_data["lookup_performed"]
-            or bool(ips)
-        ),
+        "lookup_performed": lookup_performed,
         "status": (
             "Completed"
-            if (
-                dns_data["lookup_performed"]
-                or ips
-            )
+            if lookup_performed
             else "Unavailable"
         ),
-        "source":
-            "Live DNS + reverse DNS + IP RDAP",
-        "analysis_type":
-            "Advanced passive defensive OSINT",
+        "source": (
+            "Live DNS + reverse DNS + IP RDAP"
+        ),
+        "analysis_type": (
+            "Advanced passive defensive OSINT"
+        ),
+        "engine_version": ENGINE_VERSION,
         "host": host,
         "target_url": url,
         "retrieved_at": completed_at.isoformat(),
         "processing_seconds": round(
             (
-                completed_at
-                - started_at
+                completed_at - started_at
             ).total_seconds(),
-            3
+            3,
         ),
-
-        "dns_lookup_performed":
-            dns_data["lookup_performed"],
+        "dns_lookup_performed": (
+            dns_data["lookup_performed"]
+        ),
         "dns": dns_data,
-
-        # Compatibility fields for existing frontend/AI.
-        "a_records":
-            dns_data["a_records"],
-        "aaaa_records":
-            dns_data["aaaa_records"],
-        "ns_records":
-            dns_data["ns_records"],
-        "mx_records":
-            dns_data["mx_records"],
-        "txt_records":
-            dns_data["txt_records"],
-        "cname_records":
-            dns_data["cname_records"],
-        "caa_records":
-            dns_data["caa_records"],
-
+        "a_records": dns_data["a_records"],
+        "aaaa_records": dns_data["aaaa_records"],
+        "ns_records": dns_data["ns_records"],
+        "mx_records": dns_data["mx_records"],
+        "txt_records": dns_data["txt_records"],
+        "cname_records": dns_data["cname_records"],
+        "caa_records": dns_data["caa_records"],
         "spf": email_security["spf"],
         "dmarc": email_security["dmarc"],
-
         "resolved_ips": ips,
         "ip_details": ip_details,
-
         "network_summary": {
-            "registered_networks": public_networks,
+            "registered_networks": networks,
             "countries": countries,
-            "reverse_dns_hostnames": reverse_hosts
+            "reverse_dns_hostnames": reverse_hosts,
         },
-
-        # These compatibility values use only real returned data.
         "organization": (
-            public_networks[0]
-            if public_networks
-            else None
+            networks[0] if networks else None
         ),
         "country": (
-            countries[0]
-            if countries
-            else None
+            countries[0] if countries else None
         ),
-
-        # IP RDAP does not reliably provide an ASN number.
         "asn": None,
         "asn_note": (
-            "ASN is not guessed from IP RDAP. "
-            "A dedicated ASN/BGP data source is required "
-            "for a verified ASN number."
+            "IP RDAP does not reliably provide "
+            "an ASN. A dedicated BGP/ASN data "
+            "source is required."
         ),
-
         "evidence": evidence,
-
         "coverage": {
             "score": coverage_score,
             "checks": coverage_checks,
+            "applicable_checks": applicable,
+            "completed": completed,
+            "eligible": eligible,
             "meaning": (
-                "Coverage shows which passive evidence "
-                "families returned usable data. It is not "
-                "a phishing probability."
-            )
+                "Coverage measures applicable "
+                "evidence availability, not "
+                "phishing probability."
+            ),
         },
-
         "delegated_analysis": {
-            "domain_registration":
-                "backend/domain_analyzer.py",
-            "ssl_tls":
-                "backend/ssl_analyzer.py",
-            "threat_intelligence":
+            "domain_registration": (
+                "backend/domain_analyzer.py"
+            ),
+            "ssl_tls": (
+                "backend/ssl_analyzer.py"
+            ),
+            "threat_intelligence": (
                 "backend/threat_intel.py"
+            ),
         },
-
-        "socket_resolution_error":
-            socket_error,
-
+        "socket_resolution_error": socket_error,
         "safety": {
             "passive_only": True,
             "port_scan_performed": False,
             "service_scan_performed": False,
-            "exploit_performed": False
-        }
+            "exploit_performed": False,
+        },
     }
 
+
 # ============================================================
-# ADVANCED CORRELATION INTERFACE - v3.0
+# SOC CORRELATION INTERFACE
 # ============================================================
-ENGINE_VERSION="3.0.0"
+
 def correlation_view(result):
-    """Return a stable, evidence-correlation-ready view without inventing data."""
-    result=result or {}
-    evidence=[]
-    for index,item in enumerate(result.get("evidence") or [],1):
-        if not isinstance(item,dict):continue
-        row=dict(item)
-        row.setdefault("evidence_id",f"OSINT-{index:03d}")
-        row.setdefault("available",True)
+    if result is None:
+        result = {}
+
+    if not isinstance(result, dict):
+        raise ValueError(
+            "OSINT correlation input must be a dictionary."
+        )
+
+    evidence = []
+
+    for index, item in enumerate(
+        result.get("evidence") or [],
+        start=1,
+    ):
+        if not isinstance(item, dict):
+            continue
+
+        row = dict(item)
+
+        row.setdefault(
+            "evidence_id",
+            f"OSINT-{index:03d}",
+        )
+
+        row.setdefault("available", True)
         evidence.append(row)
-    coverage=result.get("coverage") or {}
-    return {"engine":"osint_analyzer","engine_version":ENGINE_VERSION,"host":result.get("host"),"status":result.get("status"),"available":bool(result.get("lookup_performed")),"resolved_ips":result.get("resolved_ips") or [],"network_summary":result.get("network_summary") or {},"email_security":{"spf":result.get("spf") or {},"dmarc":result.get("dmarc") or {}},"evidence":evidence,"coverage":coverage,"retrieved_at":result.get("retrieved_at"),"safety":result.get("safety") or {}}
+
+    return {
+        "engine": "osint_analyzer",
+        "engine_version": ENGINE_VERSION,
+        "host": result.get("host"),
+        "status": result.get("status"),
+        "available": bool(
+            result.get("lookup_performed")
+        ),
+        "resolved_ips": (
+            result.get("resolved_ips") or []
+        ),
+        "network_summary": (
+            result.get("network_summary") or {}
+        ),
+        "email_security": {
+            "spf": result.get("spf") or {},
+            "dmarc": result.get("dmarc") or {},
+        },
+        "evidence": evidence,
+        "coverage": result.get("coverage") or {},
+        "retrieved_at": result.get("retrieved_at"),
+        "safety": result.get("safety") or {},
+    }
+
+
+# ============================================================
+# CAPABILITIES
+# ============================================================
+
 def capabilities():
-    return {"engine_version":ENGINE_VERSION,"passive_only":True,"dns":True,"reverse_dns":True,"ip_rdap":True,"spf":True,"dmarc":True,"correlation_ready":True}
+    return {
+        "engine_version": ENGINE_VERSION,
+        "passive_only": True,
+        "dns": True,
+        "reverse_dns": True,
+        "ip_rdap": True,
+        "spf": True,
+        "dmarc": True,
+        "correlation_ready": True,
+        "live_external_lookups": True,
+        "port_scanning": False,
+        "exploitation": False,
+    }

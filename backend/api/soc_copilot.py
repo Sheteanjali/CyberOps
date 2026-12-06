@@ -1,30 +1,40 @@
 
 """
 CyberLab AI - Advanced SOC Copilot API
+======================================
+File: backend/api/soc_copilot.py
+Version: 2.2.0
 
-Evidence-grounded Security Operations Copilot.
+Evidence-grounded SOC investigation API.
 
 Features:
-- Investigation question answering
+- Numeric and string investigation case IDs
+- Validated investigation questions
 - Case summaries
-- Security event analysis
-- MITRE ATT&CK investigation support
+- Predefined analysis categories
+- Batch investigation questions
 - Suggested investigation questions
-- Batch question processing
-- Input validation
-- Safe error handling
+- Safe service error handling
+- Engine capability reporting
 - API health checks
 
-The existing copilot_engine.answer() function performs
-the actual investigation analysis.
+Compatible with:
+    backend/services/copilot_engine.py v2.2.0
+    backend/services/correlation.py v2.2.0
 
-This API does not require an external LLM API key.
+Important:
+- No external LLM is required.
+- No security actions are executed.
+- No investigation evidence is generated.
+- Results depend on stored SIEM evidence.
 """
+
+from __future__ import annotations
 
 import logging
 import re
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -39,12 +49,23 @@ from pydantic import (
     field_validator,
 )
 
-from ..services.copilot_engine import answer
+from ..services import copilot_engine as svc
 
 
 # ============================================================
 # CONFIGURATION
 # ============================================================
+
+API_VERSION = "2.2.0"
+MODULE_NAME = "CyberLab AI SOC Copilot"
+
+MAX_CASE_ID_LENGTH = 128
+MAX_QUESTION_LENGTH = 1000
+MAX_BATCH_QUESTIONS = 10
+
+CASE_ID_PATTERN = re.compile(
+    r"^[A-Za-z0-9_-]+$"
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,120 +74,213 @@ router = APIRouter(
     tags=["SOC Copilot"],
 )
 
-MAX_BATCH_QUESTIONS = 10
+
+# ============================================================
+# VALIDATION HELPERS
+# ============================================================
+
+def normalize_case_id(value: Any) -> str:
+    """
+    Validate numeric and string case IDs.
+
+    Examples:
+        1
+        "15"
+        "CASE-20261021-ABC12345"
+        "SIEM_CASE_001"
+    """
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (str, int))
+    ):
+        raise ValueError(
+            "Case ID must be a string or integer."
+        )
+
+    case_id = str(value).strip()
+
+    if not case_id:
+        raise ValueError(
+            "Investigation case ID is required."
+        )
+
+    if len(case_id) > MAX_CASE_ID_LENGTH:
+        raise ValueError(
+            "Investigation case ID is too long."
+        )
+
+    if not CASE_ID_PATTERN.fullmatch(case_id):
+        raise ValueError(
+            "Case ID may contain only letters, "
+            "numbers, hyphens, and underscores."
+        )
+
+    return case_id
+
+
+def validate_case_id(value: Any) -> str:
+    """
+    Translate invalid case IDs to HTTP 422.
+    """
+
+    try:
+        return normalize_case_id(value)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+
+def normalize_question(value: Any) -> str:
+    """
+    Validate and normalize question text.
+    """
+
+    if not isinstance(value, str):
+        raise ValueError(
+            "Investigation question must be text."
+        )
+
+    question = value.strip()
+
+    if not 3 <= len(question) <= MAX_QUESTION_LENGTH:
+        raise ValueError(
+            "Question must contain 3 to "
+            "1000 characters."
+        )
+
+    if any(
+        ord(character) < 32
+        and character not in "\n\t"
+        for character in question
+    ):
+        raise ValueError(
+            "Question contains invalid "
+            "control characters."
+        )
+
+    return question
 
 
 # ============================================================
 # REQUEST MODELS
 # ============================================================
 
+CaseId = str | int
+
+AnalysisType = Literal[
+    "summary",
+    "timeline",
+    "attack_chain",
+    "mitre",
+    "indicators",
+    "risk",
+    "recommendations",
+    "evidence",
+]
+
+
 class AskRequest(BaseModel):
     """
-    Ask an investigation question about a SIEM case.
+    Ask one question about an existing SIEM case.
     """
 
-    case_id: str = Field(
+    case_id: CaseId = Field(
         ...,
-        min_length=8,
-        max_length=80,
-        description="Existing SIEM investigation case ID",
+        description=(
+            "Existing SIEM investigation case ID"
+        ),
     )
 
     question: str = Field(
         ...,
         min_length=3,
-        max_length=1000,
-        description="Security investigation question",
+        max_length=MAX_QUESTION_LENGTH,
+    )
+    use_llm: bool = Field(
+        default=False,
+        description=(
+            "Optional. Call a configured OpenAI-compatible "
+            "or local Ollama provider after deterministic "
+            "evidence analysis."
+        ),
     )
 
-    @field_validator("case_id", "question")
+    @field_validator("case_id")
     @classmethod
-    def strip_whitespace(cls, value: str) -> str:
-        return value.strip()
+    def check_case_id(
+        cls,
+        value: CaseId,
+    ) -> str:
+        return normalize_case_id(value)
+
+    @field_validator("question")
+    @classmethod
+    def check_question(
+        cls,
+        value: str,
+    ) -> str:
+        return normalize_question(value)
 
 
 class BatchAskRequest(BaseModel):
     """
-    Ask multiple questions about one investigation case.
+    Ask up to ten questions about one case.
     """
 
-    case_id: str = Field(
-        ...,
-        min_length=8,
-        max_length=80,
-    )
+    case_id: CaseId
 
     questions: list[str] = Field(
         ...,
         min_length=1,
         max_length=MAX_BATCH_QUESTIONS,
     )
+    use_llm: bool = False
 
     @field_validator("case_id")
     @classmethod
-    def validate_case_id(cls, value: str) -> str:
-        value = value.strip()
-
-        if len(value) < 8:
-            raise ValueError(
-                "A valid investigation case ID is required."
-            )
-
-        return value
+    def check_case_id(
+        cls,
+        value: CaseId,
+    ) -> str:
+        return normalize_case_id(value)
 
     @field_validator("questions")
     @classmethod
-    def validate_questions(
+    def check_questions(
         cls,
         values: list[str],
     ) -> list[str]:
-
-        cleaned = []
-
-        for question in values:
-            question = question.strip()
-
-            if not 3 <= len(question) <= 1000:
-                raise ValueError(
-                    "Each question must contain "
-                    "3 to 1000 characters."
-                )
-
-            cleaned.append(question)
-
-        return cleaned
+        return [
+            normalize_question(question)
+            for question in values
+        ]
 
 
 class InvestigationRequest(BaseModel):
     """
-    Request a predefined investigation analysis.
+    Run a predefined evidence-based analysis.
     """
 
-    case_id: str = Field(
-        ...,
-        min_length=8,
-        max_length=80,
-    )
+    case_id: CaseId
 
-    analysis_type: Literal[
-        "summary",
-        "timeline",
-        "attack_chain",
-        "mitre",
-        "indicators",
-        "risk",
-        "recommendations",
-        "evidence",
-    ] = "summary"
+    analysis_type: AnalysisType = "summary"
+    use_llm: bool = False
 
     @field_validator("case_id")
     @classmethod
-    def normalize_case_id(cls, value: str) -> str:
-        return value.strip()
+    def check_case_id(
+        cls,
+        value: CaseId,
+    ) -> str:
+        return normalize_case_id(value)
 
 
 # ============================================================
-# INVESTIGATION QUESTION LIBRARY
+# PREDEFINED INVESTIGATION QUESTIONS
 # ============================================================
 
 INVESTIGATION_QUESTIONS = {
@@ -181,7 +295,7 @@ INVESTIGATION_QUESTIONS = {
     ),
 
     "attack_chain": (
-        "What possible attack sequence is supported "
+        "What possible attack chain is supported "
         "by the investigation evidence?"
     ),
 
@@ -191,7 +305,7 @@ INVESTIGATION_QUESTIONS = {
     ),
 
     "indicators": (
-        "What IP addresses, hostnames, usernames "
+        "What IP addresses, hostnames, usernames, "
         "and other indicators appear in this case?"
     ),
 
@@ -213,85 +327,114 @@ INVESTIGATION_QUESTIONS = {
 
 
 # ============================================================
-# HELPER FUNCTIONS
+# SERVICE ERROR HANDLING
 # ============================================================
 
-def validate_case_id(case_id: str) -> str:
+def handle_service_value_error(
+    exc: ValueError,
+) -> None:
     """
-    Validate an investigation case identifier.
+    Translate service validation failures.
+
+    Case absence is normally represented by
+    svc.answer() returning None.
     """
 
-    case_id = case_id.strip()
+    message = str(exc).strip()
 
-    if not 8 <= len(case_id) <= 80:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid investigation case ID.",
-        )
+    logger.warning(
+        "SOC Copilot validation error: %s",
+        message,
+    )
 
-    if not re.fullmatch(
-        r"[A-Za-z0-9_-]+",
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            message
+            or "Invalid investigation request."
+        ),
+    ) from exc
+
+
+def handle_service_failure(
+    case_id: str,
+    exc: Exception,
+) -> None:
+    """
+    Log internal failures without exposing
+    sensitive implementation details.
+    """
+
+    logger.exception(
+        "SOC Copilot failed for case %s",
         case_id,
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Case ID contains unsupported characters."
-            ),
-        )
+    )
 
-    return case_id
+    raise HTTPException(
+        status_code=500,
+        detail=(
+            "SOC Copilot analysis failed. "
+            "Check backend logs for details."
+        ),
+    ) from exc
 
+
+# ============================================================
+# CORE COPILOT EXECUTION
+# ============================================================
 
 def run_copilot(
-    case_id: str,
+    case_id: Any,
     question: str,
-):
+    use_llm: bool = False,
+) -> dict:
     """
-    Execute the existing evidence-based Copilot engine.
+    Execute the evidence-grounded Copilot engine.
 
-    Missing investigation cases produce HTTP 404.
-    Unexpected internal errors are logged safely.
+    Does not independently create evidence,
+    attack stages, technique mappings, or
+    incident conclusions.
     """
 
-    case_id = validate_case_id(case_id)
-
-    question = question.strip()
-
-    if not 3 <= len(question) <= 1000:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Question must contain "
-                "3 to 1000 characters."
-            ),
-        )
+    normalized_id = validate_case_id(
+        case_id
+    )
 
     try:
-        result = answer(
-            case_id,
-            question,
+        normalized_question = normalize_question(
+            question
         )
 
     except ValueError as exc:
         raise HTTPException(
-            status_code=400,
+            status_code=422,
             detail=str(exc),
         ) from exc
 
-    except Exception as exc:
-        logger.exception(
-            "SOC Copilot analysis failed for case %s",
-            case_id,
-        )
+    try:
+        if use_llm:
+            result = svc.answer(
+                normalized_id,
+                normalized_question,
+                use_llm=True,
+            )
+        else:
+            result = svc.answer(
+                normalized_id,
+                normalized_question,
+            )
 
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "SOC Copilot analysis failed. "
-                "Check backend logs for details."
-            ),
-        ) from exc
+    except HTTPException:
+        raise
+
+    except ValueError as exc:
+        handle_service_value_error(exc)
+
+    except Exception as exc:
+        handle_service_failure(
+            normalized_id,
+            exc,
+        )
 
     if result is None:
         raise HTTPException(
@@ -303,15 +446,42 @@ def run_copilot(
 
     if not isinstance(result, dict):
         logger.error(
-            "Unexpected Copilot response type: %s",
+            "Invalid SOC Copilot response type: %s",
             type(result).__name__,
         )
 
         raise HTTPException(
             status_code=500,
             detail=(
-                "SOC Copilot engine returned "
-                "an invalid response."
+                "SOC Copilot returned an "
+                "invalid response."
+            ),
+        )
+
+    required_fields = (
+        "case_id",
+        "question",
+        "answer",
+        "evidence_event_ids",
+    )
+
+    missing = [
+        field
+        for field in required_fields
+        if field not in result
+    ]
+
+    if missing:
+        logger.error(
+            "SOC Copilot response missing fields: %s",
+            missing,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "SOC Copilot returned an "
+                "incomplete response."
             ),
         )
 
@@ -326,31 +496,29 @@ def run_copilot(
     "/ask",
     summary="Ask the SOC Copilot",
     description=(
-        "Ask an evidence-grounded security "
-        "investigation question."
+        "Ask an evidence-grounded question about "
+        "an existing SIEM investigation case."
     ),
 )
 def ask(req: AskRequest):
     """
-    Main Copilot endpoint.
+    Example:
 
-    Request:
     {
-        "case_id": "existing-case-id",
-        "question": "What happened?"
+        "case_id": "1",
+        "question": "What happened in this case?"
     }
-
-    Preserves the original service response structure.
     """
 
     return run_copilot(
         req.case_id,
         req.question,
+        req.use_llm,
     )
 
 
 # ============================================================
-# 2. GENERATE CASE SUMMARY
+# 2. CASE SUMMARY
 # ============================================================
 
 @router.get(
@@ -360,45 +528,35 @@ def ask(req: AskRequest):
 def case_summary(
     case_id: str = Path(
         ...,
-        min_length=8,
-        max_length=80,
+        min_length=1,
+        max_length=MAX_CASE_ID_LENGTH,
     ),
 ):
-    """
-    Generate an evidence-based investigation summary.
-    """
-
-    question = INVESTIGATION_QUESTIONS[
-        "summary"
-    ]
-
     return run_copilot(
         case_id,
-        question,
+        INVESTIGATION_QUESTIONS["summary"],
     )
 
 
 # ============================================================
-# 3. PREDEFINED INVESTIGATION ANALYSIS
+# 3. PREDEFINED INVESTIGATION
 # ============================================================
 
 @router.post(
     "/investigate",
-    summary="Run a predefined investigation analysis",
+    summary="Run predefined investigation analysis",
 )
 def investigate(req: InvestigationRequest):
     """
-    Analyze one aspect of an investigation.
-
-    Supported analysis types:
-    - summary
-    - timeline
-    - attack_chain
-    - mitre
-    - indicators
-    - risk
-    - recommendations
-    - evidence
+    Supported types:
+        summary
+        timeline
+        attack_chain
+        mitre
+        indicators
+        risk
+        recommendations
+        evidence
     """
 
     question = INVESTIGATION_QUESTIONS[
@@ -408,14 +566,21 @@ def investigate(req: InvestigationRequest):
     result = run_copilot(
         req.case_id,
         question,
+        req.use_llm,
     )
 
     return {
-        "case_id": req.case_id,
+        "case_id": normalize_case_id(
+            req.case_id
+        ),
         "analysis_type": req.analysis_type,
         "question": question,
         "result": result,
-        "analysis_mode": "deterministic",
+        "analysis_mode": (
+            "deterministic_with_optional_llm"
+            if req.use_llm
+            else "deterministic"
+        ),
     }
 
 
@@ -429,9 +594,13 @@ def investigate(req: InvestigationRequest):
 )
 def batch_ask(req: BatchAskRequest):
     """
-    Process multiple questions about one case.
+    Process up to ten questions.
 
-    Maximum 10 questions per request.
+    Each question is answered using the
+    stored investigation evidence.
+
+    This endpoint preserves the existing
+    batch response structure.
     """
 
     case_id = validate_case_id(
@@ -441,10 +610,10 @@ def batch_ask(req: BatchAskRequest):
     results = []
 
     for question in req.questions:
-
         result = run_copilot(
             case_id,
             question,
+            req.use_llm,
         )
 
         results.append({
@@ -456,12 +625,16 @@ def batch_ask(req: BatchAskRequest):
         "case_id": case_id,
         "total_questions": len(results),
         "results": results,
-        "analysis_mode": "deterministic",
+        "analysis_mode": (
+            "deterministic_with_optional_llm"
+            if req.use_llm
+            else "deterministic"
+        ),
     }
 
 
 # ============================================================
-# 5. AVAILABLE INVESTIGATION QUESTIONS
+# 5. SUGGESTED INVESTIGATION QUESTIONS
 # ============================================================
 
 @router.get(
@@ -475,27 +648,31 @@ def suggested_questions(
     ),
 ):
     """
-    Retrieve predefined investigation questions.
+    Retrieve the predefined question library.
     """
 
     if category:
+        normalized_category = (
+            category.strip().lower()
+        )
 
-        category = category.strip().lower()
-
-        if category not in INVESTIGATION_QUESTIONS:
+        if (
+            normalized_category
+            not in INVESTIGATION_QUESTIONS
+        ):
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    "Investigation question category "
-                    "not found."
+                    "Investigation question "
+                    "category not found."
                 ),
             )
 
         return {
-            "category": category,
-            "question": (
-                INVESTIGATION_QUESTIONS[category]
-            ),
+            "category": normalized_category,
+            "question": INVESTIGATION_QUESTIONS[
+                normalized_category
+            ],
         }
 
     return {
@@ -512,7 +689,7 @@ def suggested_questions(
 
 
 # ============================================================
-# 6. SOC COPILOT CAPABILITIES
+# 6. CAPABILITIES
 # ============================================================
 
 @router.get(
@@ -521,42 +698,89 @@ def suggested_questions(
 )
 def capabilities():
     """
-    Describe implemented API capabilities
-    and the limitations of the Copilot engine.
+    Describe actual API and engine capabilities.
     """
 
+    engine_info = {}
+
+    try:
+        engine_info = svc.capabilities()
+
+    except Exception:
+        logger.exception(
+            "Could not retrieve SOC Copilot "
+            "engine capabilities."
+        )
+
+    if not isinstance(engine_info, dict):
+        engine_info = {}
+
+    llm_status = {}
+    try:
+        llm_status = svc.llm_status()
+    except Exception:
+        logger.exception(
+            "Could not retrieve SOC Copilot "
+            "LLM configuration status."
+        )
+
     return {
-        "module": "CyberLab AI SOC Copilot",
-        "engine": "deterministic",
+        "module": MODULE_NAME,
+        "version": API_VERSION,
+        "engine": "deterministic_with_optional_llm",
+        "engine_version": engine_info.get(
+            "version"
+        ),
         "external_llm_required": False,
+        "llm": llm_status,
+        "actions_executed": False,
+
         "features": [
-            "Investigation question answering",
-            "Case summary requests",
+            "Evidence-grounded question answering",
+            "Optional case-aware OpenAI-compatible or Ollama LLM",
+            "Numeric and string SIEM case IDs",
+            "Investigation case summaries",
+            "Predefined investigation analyses",
             "Batch question processing",
-            "Predefined investigation questions",
-            "Evidence-based analysis requests",
+            "Suggested investigation questions",
             "MITRE ATT&CK investigation prompts",
             "Defensive recommendation prompts",
+            "Synthetic evidence labeling",
+            "Evidence coverage reporting",
+            "Uncertainty reporting",
         ],
+
+        "engine_capabilities": engine_info,
+
         "limitations": [
-            (
-                "Answer quality depends on the "
-                "underlying copilot_engine implementation."
-            ),
-            (
-                "The API does not independently "
-                "verify the accuracy of generated findings."
-            ),
-            (
-                "An investigation hypothesis is "
-                "not proof of malicious activity."
-            ),
+            "Findings depend on stored investigation evidence.",
+            "The API does not independently verify conclusions.",
+            "Shared indicators do not prove malicious activity.",
+            "Correlation does not prove attack causality.",
+            "The API does not generate synthetic evidence.",
+            "No real security response actions are executed.",
         ],
+
+        "endpoints": {
+            "ask": "POST /api/copilot/ask",
+            "summary": (
+                "GET /api/copilot/cases/{case_id}/summary"
+            ),
+            "investigate": (
+                "POST /api/copilot/investigate"
+            ),
+            "batch": "POST /api/copilot/batch",
+            "questions": "GET /api/copilot/questions",
+            "capabilities": (
+                "GET /api/copilot/capabilities"
+            ),
+            "health": "GET /api/copilot/health",
+        },
     }
 
 
 # ============================================================
-# 7. SOC COPILOT HEALTH CHECK
+# 7. HEALTH CHECK
 # ============================================================
 
 @router.get(
@@ -565,17 +789,24 @@ def capabilities():
 )
 def copilot_health():
     """
-    Confirm API availability.
+    Confirm API registration.
 
-    Does not independently test database access
-    or the investigation engine.
+    This does not check database connectivity
+    or the availability of investigation cases.
     """
 
     return {
         "status": "ok",
-        "module": "SOC Copilot",
-        "service": "backend.services.copilot_engine",
+        "module": MODULE_NAME,
+        "version": API_VERSION,
+        "service": (
+            "backend.services.copilot_engine"
+        ),
         "analysis_mode": "deterministic",
+        "llm": svc.llm_status(),
+        "database_checked": False,
+        "investigation_evidence_checked": False,
+
         "endpoints": {
             "ask": "POST /api/copilot/ask",
             "summary": (
@@ -591,3 +822,8 @@ def copilot_health():
             ),
         },
     }
+
+
+# ============================================================
+# END OF FILE
+# ============================================================

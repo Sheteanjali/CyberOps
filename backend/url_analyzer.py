@@ -1,20 +1,22 @@
 
 """
 CyberLab AI - Advanced URL Analyzer
-File: backend/url_analyzer.py
-Version: 5.0.0
+===================================
 
-Offline lexical and structural URL analysis.
+File: backend/url_analyzer.py
+Version: 5.1.0
+
+Offline URL lexical and structural analysis.
 
 Compatibility:
 - Preserves extract_features(raw_url)
-- Preserves original 32 ML feature names
-- Preserves original feature calculations
-- Preserves original output keys
-- Adds explainable advanced analysis
+- Preserves all original 32 ML feature names
+- Preserves legacy feature calculations
+- Preserves existing response keys
+- Adds validation and explainable analysis
+- Supports bounded batch analysis
 
-No HTTP requests, DNS queries, URL visits,
-or external scanning are performed.
+No network requests are performed.
 
 Dependency:
     pip install tldextract
@@ -28,24 +30,26 @@ import math
 import re
 import unicodedata
 
-from collections import Counter
 from datetime import datetime, timezone
 from urllib.parse import (
     parse_qs,
     unquote,
     urlparse,
+    urlsplit,
 )
 
 import tldextract
 
 
-VERSION = "5.0.0"
+VERSION = "5.1.0"
+FEATURE_SCHEMA_VERSION = "legacy-32"
+
+MAX_URL_LENGTH = 2048
+MAX_BATCH_ITEMS = 1000
 
 TLD_EXTRACT = tldextract.TLDExtract(
     suffix_list_urls=()
 )
-
-MAX_URL_LENGTH = 2048
 
 SUSPICIOUS_WORDS = {
     "login", "signin", "verify", "verification",
@@ -55,34 +59,34 @@ SUSPICIOUS_WORDS = {
     "suspended", "support", "authentication",
     "webscr", "security", "credential",
     "authorize", "activation", "validate",
-    "payment", "reset", "limited", "alert"
+    "payment", "reset", "limited", "alert",
 }
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl",
     "ow.ly", "is.gd", "buff.ly", "cutt.ly",
     "rb.gy", "shorturl.at", "rebrand.ly",
-    "tiny.cc"
+    "tiny.cc",
 }
 
 BRANDS = {
     "paypal", "google", "microsoft", "apple",
     "amazon", "facebook", "instagram", "netflix",
     "github", "linkedin", "dropbox", "outlook",
-    "office365", "whatsapp", "telegram"
+    "office365", "whatsapp", "telegram",
 }
 
 SUSPICIOUS_EXTENSIONS = {
     ".exe", ".scr", ".bat", ".cmd", ".ps1",
     ".js", ".vbs", ".jar", ".msi", ".dll",
-    ".hta", ".iso"
+    ".hta", ".iso",
 }
 
 REDIRECT_PARAMETERS = {
     "url", "redirect", "redirect_url",
     "redirect_uri", "next", "target",
     "destination", "dest", "continue",
-    "return", "returnurl", "return_url"
+    "return", "returnurl", "return_url",
 }
 
 CREDENTIAL_PARAMETERS = {
@@ -90,21 +94,24 @@ CREDENTIAL_PARAMETERS = {
     "access_token", "refresh_token",
     "api_key", "apikey", "secret",
     "session", "sessionid", "otp",
-    "authorization", "auth"
+    "authorization", "auth",
 }
 
 TRACKING_PARAMETERS = {
     "utm_source", "utm_medium", "utm_campaign",
     "utm_term", "utm_content", "gclid",
-    "fbclid", "msclkid"
+    "fbclid", "msclkid",
 }
 
 SUSPICIOUS_TLD_HINTS = {
     "zip", "mov", "click", "top", "xyz",
-    "work", "support", "country", "stream"
+    "work", "support", "country", "stream",
 }
 
 COMMON_PORTS = {80, 443}
+
+# This order is intentionally preserved.
+# Do not modify it without checking the trained model.
 
 ML_FEATURES = [
     "url_length",
@@ -143,10 +150,20 @@ ML_FEATURES = [
 
 
 # ============================================================
-# ORIGINAL COMPATIBILITY HELPERS
+# GENERAL HELPERS
 # ============================================================
 
-def _entropy(value: str) -> float:
+def _utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256(value):
+    return hashlib.sha256(
+        value.encode("utf-8")
+    ).hexdigest()
+
+
+def _entropy(value):
     if not value:
         return 0.0
 
@@ -163,12 +180,17 @@ def _entropy(value: str) -> float:
     return round(entropy, 3)
 
 
-def _registered_domain(host: str) -> str:
+def _is_ip(host):
     try:
         ipaddress.ip_address(host)
-        return host
+        return True
     except ValueError:
-        pass
+        return False
+
+
+def _registered_domain(host):
+    if _is_ip(host):
+        return host
 
     result = TLD_EXTRACT(host)
 
@@ -181,12 +203,9 @@ def _registered_domain(host: str) -> str:
     return result.domain
 
 
-def _subdomain_count(host: str) -> int:
-    try:
-        ipaddress.ip_address(host)
+def _subdomain_count(host):
+    if _is_ip(host):
         return 0
-    except ValueError:
-        pass
 
     result = TLD_EXTRACT(host)
 
@@ -194,19 +213,162 @@ def _subdomain_count(host: str) -> int:
         return 0
 
     return len([
-        item
-        for item in result.subdomain.split(".")
-        if item
+        part
+        for part in result.subdomain.split(".")
+        if part
     ])
 
 
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        return False
+def _extract_tld(host):
+    if _is_ip(host):
+        return ""
 
+    return TLD_EXTRACT(host).suffix.lower()
+
+
+def _host_labels(host):
+    return [
+        label
+        for label in host.split(".")
+        if label
+    ]
+
+
+# ============================================================
+# URL VALIDATION
+# ============================================================
+
+def _prepare_url(raw_url):
+    """
+    Validate input while preserving the original
+    lexical representation used by the ML model.
+
+    A missing scheme is treated as HTTP, matching
+    the original feature extractor.
+    """
+
+    if not isinstance(raw_url, str):
+        raise ValueError(
+            "URL must be a string."
+        )
+
+    raw = raw_url.strip()
+
+    if not raw:
+        raise ValueError(
+            "URL is required."
+        )
+
+    if re.search(r"[\x00-\x20\x7f]", raw):
+        raise ValueError(
+            "URL contains whitespace or control characters."
+        )
+
+    if "\\" in raw:
+        raise ValueError(
+            "Backslashes are not supported in URLs."
+        )
+
+    if not re.match(
+        r"^[a-zA-Z][a-zA-Z0-9+.-]*://",
+        raw,
+    ):
+        if raw.startswith("//"):
+            raise ValueError(
+                "Protocol-relative URLs require an explicit scheme."
+            )
+
+        raw = "http://" + raw
+
+    if len(raw) > MAX_URL_LENGTH:
+        raise ValueError(
+            "URL is too long."
+        )
+
+    try:
+        parsed = urlparse(raw)
+
+        if parsed.scheme.lower() not in {
+            "http", "https"
+        }:
+            raise ValueError(
+                "Only HTTP/HTTPS URLs are supported."
+            )
+
+        host = (
+            parsed.hostname or ""
+        ).lower().strip(".")
+
+        if not host:
+            raise ValueError(
+                "Invalid URL: hostname not found."
+            )
+
+        if _is_ip(host):
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError as exc:
+                raise ValueError("Invalid IP address.") from exc
+            if not address.is_global:
+                raise ValueError(
+                    "Private, loopback, reserved, link-local and "
+                    "multicast network destinations are not supported."
+                )
+
+        # Force port validation.
+        port = parsed.port
+
+        if port is not None and not (
+            1 <= port <= 65535
+        ):
+            raise ValueError(
+                "Invalid network port."
+            )
+
+        if "%" in host:
+            raise ValueError(
+                "Scoped or percent-encoded hostnames "
+                "are not supported."
+            )
+
+        if not _is_ip(host):
+            ascii_host = (
+                host.encode("idna")
+                .decode("ascii")
+                .lower()
+            )
+
+            if len(ascii_host) > 253:
+                raise ValueError(
+                    "Hostname is too long."
+                )
+
+            for label in ascii_host.split("."):
+                if (
+                    not label
+                    or len(label) > 63
+                    or not re.fullmatch(
+                        r"[a-z0-9-]+",
+                        label,
+                    )
+                    or label.startswith("-")
+                    or label.endswith("-")
+                ):
+                    raise ValueError(
+                        "Invalid DNS hostname."
+                    )
+
+        return raw, parsed, host, port
+
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError(
+            f"Invalid URL: {exc}"
+        ) from exc
+
+
+# ============================================================
+# LEGACY COMPATIBILITY ANALYSIS
+# ============================================================
 
 def _brand_analysis(host, registered_domain):
     hits = []
@@ -244,7 +406,7 @@ def _redirect_analysis(query):
 
     params = parse_qs(
         query,
-        keep_blank_values=True
+        keep_blank_values=True,
     )
 
     for key in params:
@@ -258,45 +420,35 @@ def _suspicious_extension(path):
     lower_path = path.lower()
 
     return sorted([
-        ext
-        for ext in SUSPICIOUS_EXTENSIONS
-        if lower_path.endswith(ext)
+        extension
+        for extension in SUSPICIOUS_EXTENSIONS
+        if lower_path.endswith(extension)
     ])
 
 
 # ============================================================
-# ADVANCED ANALYSIS HELPERS
+# PRIVACY-AWARE DISPLAY
 # ============================================================
-
-def _utc_now():
-    return datetime.now(
-        timezone.utc
-    ).isoformat()
-
-
-def _sha256(value):
-    return hashlib.sha256(
-        value.encode("utf-8")
-    ).hexdigest()
-
 
 def _safe_display_url(parsed):
     """
-    Remove query values and embedded credentials
-    from the human-readable investigation view.
+    Redact user information and query values.
+
+    This is intended for display only.
+    The original URL remains available for ML.
     """
 
     host = parsed.hostname or ""
+
+    if ":" in host and not host.startswith("["):
+        authority = f"[{host}]"
+    else:
+        authority = host
 
     try:
         port = parsed.port
     except ValueError:
         port = None
-
-    authority = host
-
-    if ":" in host and not host.startswith("["):
-        authority = f"[{host}]"
 
     if port is not None:
         authority += f":{port}"
@@ -309,6 +461,16 @@ def _safe_display_url(parsed):
     )
 
 
+def _decode_idn(host):
+    try:
+        return (
+            host.encode("ascii")
+            .decode("idna")
+        )
+    except (UnicodeError, ValueError):
+        return host
+
+
 def _unicode_scripts(value):
     scripts = set()
 
@@ -317,8 +479,7 @@ def _unicode_scripts(value):
             continue
 
         name = unicodedata.name(
-            character,
-            ""
+            character, ""
         )
 
         if "LATIN" in name:
@@ -341,45 +502,21 @@ def _unicode_scripts(value):
     return sorted(scripts)
 
 
-def _decode_idn(host):
-    try:
-        return host.encode(
-            "ascii"
-        ).decode("idna")
-    except (UnicodeError, ValueError):
-        return host
-
-
 def _has_mixed_scripts(host):
     decoded = _decode_idn(host)
-
     scripts = _unicode_scripts(decoded)
 
-    return (
-        len(scripts) > 1,
-        scripts
-    )
+    return len(scripts) > 1, scripts
 
 
-def _host_labels(host):
-    return [
-        label
-        for label in host.split(".")
-        if label
-    ]
-
-
-def _extract_tld(host):
-    if _is_ip(host):
-        return ""
-
-    return TLD_EXTRACT(host).suffix.lower()
-
+# ============================================================
+# ADVANCED ENCODING ANALYSIS
+# ============================================================
 
 def _percent_encoding_analysis(raw):
     encoded = re.findall(
         r"%[0-9A-Fa-f]{2}",
-        raw
+        raw,
     )
 
     decoded = unquote(raw)
@@ -388,7 +525,7 @@ def _percent_encoding_analysis(raw):
         re.search(
             r"%25[0-9A-Fa-f]{2}",
             raw,
-            re.IGNORECASE
+            re.IGNORECASE,
         )
     )
 
@@ -396,7 +533,7 @@ def _percent_encoding_analysis(raw):
         re.search(
             r"%(?:2f|5c|3f|23|40)",
             raw,
-            re.IGNORECASE
+            re.IGNORECASE,
         )
     )
 
@@ -404,14 +541,14 @@ def _percent_encoding_analysis(raw):
         "encoded_sequences": len(encoded),
         "double_encoded": double_encoded,
         "encoded_url_delimiters": encoded_separators,
-        "decoded_length": len(decoded)
+        "decoded_length": len(decoded),
     }
 
 
 def _query_security_analysis(query):
     parameters = parse_qs(
         query,
-        keep_blank_values=True
+        keep_blank_values=True,
     )
 
     names = {
@@ -444,7 +581,7 @@ def _query_security_analysis(query):
         "redirect_parameter_names": redirect_names,
         "contains_potential_secrets": bool(
             credential_names
-        )
+        ),
     }
 
 
@@ -468,20 +605,25 @@ def _path_analysis(path):
             re.search(
                 r"%(?:2f|5c)",
                 path,
-                re.IGNORECASE
+                re.IGNORECASE,
             )
         ),
         "decoded_dot_segments": (
             "/../" in decoded_path
             or decoded_path.endswith("/..")
-        )
+        ),
     }
 
 
+# ============================================================
+# DOMAIN ANALYSIS
+# ============================================================
+
 def _domain_analysis(host, registered_domain):
     is_ip = _is_ip(host)
-
     suffix = _extract_tld(host)
+
+    ip_info = None
 
     if is_ip:
         ip = ipaddress.ip_address(host)
@@ -492,14 +634,11 @@ def _domain_analysis(host, registered_domain):
             "is_global": ip.is_global,
             "is_loopback": ip.is_loopback,
             "is_link_local": ip.is_link_local,
-            "is_reserved": ip.is_reserved
+            "is_reserved": ip.is_reserved,
         }
 
-    else:
-        ip_info = None
-
-    mixed_scripts, scripts = _has_mixed_scripts(
-        host
+    mixed_scripts, scripts = (
+        _has_mixed_scripts(host)
     )
 
     return {
@@ -516,23 +655,27 @@ def _domain_analysis(host, registered_domain):
         "subdomain_count": _subdomain_count(host),
         "suspicious_tld_hint": (
             suffix in SUSPICIOUS_TLD_HINTS
-        )
+        ),
     }
 
+
+# ============================================================
+# EXPLAINABLE SECURITY SIGNALS
+# ============================================================
 
 def _make_signal(
     code,
     finding,
     severity,
     evidence=None,
-    explanation=None
+    explanation=None,
 ):
     return {
         "code": code,
         "finding": finding,
         "severity": severity,
         "evidence": evidence,
-        "explanation": explanation
+        "explanation": explanation,
     }
 
 
@@ -541,172 +684,166 @@ def _advanced_signals(
     domain_data,
     encoding_data,
     query_data,
-    path_data
+    path_data,
 ):
     signals = []
 
-    if domain_data["mixed_scripts"]:
-        signals.append(
-            _make_signal(
-                "URL-001",
-                "Mixed Unicode scripts in hostname",
-                "high",
-                domain_data["unicode_scripts"],
-                "May indicate an internationalized-domain lookalike."
+    def add(
+        condition,
+        code,
+        finding,
+        severity,
+        evidence,
+        explanation,
+    ):
+        if condition:
+            signals.append(
+                _make_signal(
+                    code,
+                    finding,
+                    severity,
+                    evidence,
+                    explanation,
+                )
             )
-        )
 
-    if domain_data["punycode"]:
-        signals.append(
-            _make_signal(
-                "URL-002",
-                "Punycode hostname",
-                "medium",
-                domain_data["unicode_host"],
-                "IDN encoding requires visual verification."
-            )
-        )
+    add(
+        domain_data["mixed_scripts"],
+        "URL-001",
+        "Mixed Unicode scripts in hostname",
+        "high",
+        domain_data["unicode_scripts"],
+        "May indicate an IDN lookalike.",
+    )
 
-    if features["has_userinfo"]:
-        signals.append(
-            _make_signal(
-                "URL-003",
-                "Embedded URL user information",
-                "high",
-                True,
-                "Userinfo may obscure the actual destination."
-            )
-        )
+    add(
+        domain_data["punycode"],
+        "URL-002",
+        "Punycode hostname",
+        "medium",
+        domain_data["unicode_host"],
+        "IDN encoding requires visual verification.",
+    )
 
-    if encoding_data["double_encoded"]:
-        signals.append(
-            _make_signal(
-                "URL-004",
-                "Double-encoded URL content",
-                "medium",
-                True,
-                "Multiple encoding layers can obscure URL components."
-            )
-        )
+    add(
+        features["has_userinfo"],
+        "URL-003",
+        "Embedded URL user information",
+        "high",
+        True,
+        "Userinfo can obscure the actual destination.",
+    )
 
-    if encoding_data["encoded_url_delimiters"]:
-        signals.append(
-            _make_signal(
-                "URL-005",
-                "Encoded URL delimiters",
-                "medium",
-                True,
-                "Encoded delimiters can complicate inspection."
-            )
-        )
+    add(
+        encoding_data["double_encoded"],
+        "URL-004",
+        "Double-encoded URL content",
+        "medium",
+        True,
+        "Multiple encoding layers may obscure URL content.",
+    )
 
-    if query_data["contains_potential_secrets"]:
-        signals.append(
-            _make_signal(
-                "URL-006",
-                "Potential credential-bearing query parameters",
-                "medium",
-                query_data["credential_parameter_names"],
-                "Query strings can expose sensitive values."
-            )
-        )
+    add(
+        encoding_data["encoded_url_delimiters"],
+        "URL-005",
+        "Encoded URL delimiters",
+        "medium",
+        True,
+        "Encoded delimiters complicate manual inspection.",
+    )
 
-    if query_data["redirect_parameter_names"]:
-        signals.append(
-            _make_signal(
-                "URL-007",
-                "Redirect-related query parameters",
-                "low",
-                query_data["redirect_parameter_names"],
-                "Redirect parameters require destination validation."
-            )
-        )
+    add(
+        query_data["contains_potential_secrets"],
+        "URL-006",
+        "Potential credential-bearing query parameters",
+        "medium",
+        query_data["credential_parameter_names"],
+        "Query strings may expose sensitive values.",
+    )
 
-    if domain_data["suspicious_tld_hint"]:
-        signals.append(
-            _make_signal(
-                "URL-008",
-                "TLD associated with some abuse campaigns",
-                "low",
-                domain_data["public_suffix"],
-                "TLD alone is not evidence of malicious activity."
-            )
-        )
+    add(
+        bool(query_data["redirect_parameter_names"]),
+        "URL-007",
+        "Redirect-related query parameters",
+        "low",
+        query_data["redirect_parameter_names"],
+        "Redirect destinations require independent validation.",
+    )
 
-    if path_data["decoded_dot_segments"]:
-        signals.append(
-            _make_signal(
-                "URL-009",
-                "Path traversal-like lexical sequence",
-                "medium",
-                True,
-                "This is a URL-text observation, not proof of exploitation."
-            )
-        )
+    add(
+        domain_data["suspicious_tld_hint"],
+        "URL-008",
+        "TLD requiring additional context",
+        "low",
+        domain_data["public_suffix"],
+        "A TLD alone does not establish maliciousness.",
+    )
 
-    if features["suspicious_extension_count"]:
-        signals.append(
-            _make_signal(
-                "URL-010",
-                "Potentially risky file extension",
-                "medium",
-                True,
-                "The extension does not establish actual file content."
-            )
-        )
+    add(
+        path_data["decoded_dot_segments"],
+        "URL-009",
+        "Path traversal-like lexical sequence",
+        "medium",
+        True,
+        "This is not evidence of successful exploitation.",
+    )
 
-    if features["many_subdomains"]:
-        signals.append(
-            _make_signal(
-                "URL-011",
-                "Deep subdomain structure",
-                "low",
-                features["subdomain_count"],
-                "Deep nesting may obscure the registrable domain."
-            )
-        )
+    add(
+        bool(features["suspicious_extension_count"]),
+        "URL-010",
+        "Potentially risky file extension",
+        "medium",
+        True,
+        "A filename extension does not verify file content.",
+    )
 
-    if features["is_ip_host"]:
-        signals.append(
-            _make_signal(
-                "URL-012",
-                "IP address used as hostname",
-                "low",
-                domain_data["ip_information"],
-                "IP-based URLs need additional context."
-            )
-        )
+    add(
+        features["many_subdomains"],
+        "URL-011",
+        "Deep subdomain structure",
+        "low",
+        features["subdomain_count"],
+        "Deep nesting may obscure the registered domain.",
+    )
 
-    if not features["uses_https"]:
-        signals.append(
-            _make_signal(
-                "URL-013",
-                "URL does not use HTTPS",
-                "low",
-                False,
-                "HTTP lacks TLS transport protection."
-            )
-        )
+    add(
+        features["is_ip_host"],
+        "URL-012",
+        "IP address used as hostname",
+        "low",
+        domain_data["ip_information"],
+        "IP-based URLs need additional context.",
+    )
+
+    add(
+        not features["uses_https"],
+        "URL-013",
+        "URL does not use HTTPS",
+        "low",
+        False,
+        "HTTP lacks TLS transport protection.",
+    )
 
     return signals
 
 
 def _lexical_risk_summary(signals):
     """
-    Heuristic triage score, not phishing probability.
+    Heuristic triage score.
+
+    This is NOT the trained ML model probability.
     """
 
     weights = {
         "high": 25,
         "medium": 12,
         "low": 5,
-        "info": 0
+        "info": 0,
     }
 
     raw_score = sum(
         weights.get(
-            signal["severity"],
-            0
+            signal["severity"], 0
         )
         for signal in signals
     )
@@ -729,7 +866,7 @@ def _lexical_risk_summary(signals):
         "meaning": (
             "This score summarizes lexical indicators. "
             "It is not a calibrated phishing probability."
-        )
+        ),
     }
 
 
@@ -738,35 +875,16 @@ def _lexical_risk_summary(signals):
 # ============================================================
 
 def extract_features(raw_url: str):
-    raw = (raw_url or "").strip()
+    """
+    Extract the original 32 ML features and
+    additional explainable URL security evidence.
 
-    if not raw:
-        raise ValueError("URL is required.")
+    No network access is performed.
+    """
 
-    if not re.match(
-        r"^[a-zA-Z][a-zA-Z0-9+.-]*://",
-        raw
-    ):
-        raw = "http://" + raw
-
-    if len(raw) > MAX_URL_LENGTH:
-        raise ValueError("URL is too long.")
-
-    parsed = urlparse(raw)
-
-    if parsed.scheme not in {"http", "https"}:
-        raise ValueError(
-            "Only HTTP/HTTPS URLs can be analyzed."
-        )
-
-    host = (
-        parsed.hostname or ""
-    ).lower().strip(".")
-
-    if not host:
-        raise ValueError(
-            "Invalid URL: hostname not found."
-        )
+    raw, parsed, host, port_value = (
+        _prepare_url(raw_url)
+    )
 
     registered_domain = _registered_domain(host)
     is_ip = _is_ip(host)
@@ -787,15 +905,15 @@ def extract_features(raw_url: str):
 
     brand_hits = _brand_analysis(
         host,
-        registered_domain
+        registered_domain,
     )
 
     redirect_parameters = _redirect_analysis(
         query
     )
 
-    suspicious_extensions = _suspicious_extension(
-        path
+    suspicious_extensions = (
+        _suspicious_extension(path)
     )
 
     path_depth = len([
@@ -806,29 +924,22 @@ def extract_features(raw_url: str):
 
     query_parameters = parse_qs(
         query,
-        keep_blank_values=True
+        keep_blank_values=True,
     )
 
     query_parameter_count = len(
         query_parameters
     )
 
-    try:
-        port_value = parsed.port
-
-        custom_port = (
-            port_value is not None
-            and port_value not in COMMON_PORTS
-        )
-
-    except ValueError:
-        port_value = None
-        custom_port = True
+    custom_port = (
+        port_value is not None
+        and port_value not in COMMON_PORTS
+    )
 
     encoded_character_count = len(
         re.findall(
             r"%[0-9A-Fa-f]{2}",
-            raw
+            raw,
         )
     )
 
@@ -849,12 +960,12 @@ def extract_features(raw_url: str):
             len(label)
             for label in hostname_labels
         ),
-        default=0
+        default=0,
     )
 
-    # --------------------------------------------------------
-    # EXACT EXISTING ML FEATURES
-    # --------------------------------------------------------
+    # ========================================================
+    # ORIGINAL 32 MODEL FEATURES
+    # ========================================================
 
     features = {
         "url_length": len(raw),
@@ -888,10 +999,16 @@ def extract_features(raw_url: str):
         "host_entropy": _entropy(host),
         "url_entropy": _entropy(raw),
         "path_depth": path_depth,
-        "query_parameter_count": query_parameter_count,
-        "encoded_character_count": encoded_character_count,
+        "query_parameter_count": (
+            query_parameter_count
+        ),
+        "encoded_character_count": (
+            encoded_character_count
+        ),
         "digit_ratio": round(digit_ratio, 4),
-        "longest_hostname_label": longest_hostname_label,
+        "longest_hostname_label": (
+            longest_hostname_label
+        ),
         "custom_port": custom_port,
         "redirect_parameter_count": len(
             redirect_parameters
@@ -904,12 +1021,17 @@ def extract_features(raw_url: str):
         ),
         "hostname_label_count": len(
             hostname_labels
-        )
+        ),
     }
 
-    # --------------------------------------------------------
-    # ORIGINAL HUMAN-READABLE INDICATORS
-    # --------------------------------------------------------
+    if list(features) != ML_FEATURES:
+        raise RuntimeError(
+            "ML feature schema mismatch."
+        )
+
+    # ========================================================
+    # HUMAN-READABLE INDICATORS
+    # ========================================================
 
     indicators = []
 
@@ -996,11 +1118,7 @@ def extract_features(raw_url: str):
     if custom_port:
         indicators.append(
             "Non-standard network port detected: "
-            + str(
-                port_value
-                if port_value is not None
-                else "invalid"
-            )
+            + str(port_value)
         )
 
     if encoded_character_count >= 3:
@@ -1022,16 +1140,17 @@ def extract_features(raw_url: str):
 
     if digit_ratio >= 0.30:
         indicators.append(
-            "URL contains an unusually high proportion of digits"
+            "URL contains an unusually high "
+            "proportion of digits"
         )
 
-    # --------------------------------------------------------
-    # NEW ADVANCED SECURITY ANALYSIS
-    # --------------------------------------------------------
+    # ========================================================
+    # ADVANCED OFFLINE ANALYSIS
+    # ========================================================
 
     domain_data = _domain_analysis(
         host,
-        registered_domain
+        registered_domain,
     )
 
     encoding_data = _percent_encoding_analysis(
@@ -1051,7 +1170,7 @@ def extract_features(raw_url: str):
         domain_data,
         encoding_data,
         query_data,
-        path_data
+        path_data,
     )
 
     lexical_risk = _lexical_risk_summary(
@@ -1066,23 +1185,28 @@ def extract_features(raw_url: str):
         "query_security": query_data,
         "path_security": path_data,
         "signals": advanced_signals,
-        "signal_count": len(advanced_signals),
+        "signal_count": len(
+            advanced_signals
+        ),
         "lexical_risk": lexical_risk,
         "url_sha256": _sha256(raw),
-        "display_url": _safe_display_url(parsed),
+        "display_url": _safe_display_url(
+            parsed
+        ),
         "analysis_mode": "offline_static",
         "network_requests_performed": False,
         "limitations": [
             "Lexical indicators do not prove phishing.",
             "Domain ownership is not verified.",
-            "No DNS, TLS, page content or redirects are fetched.",
-            "The risk score is heuristic, not ML probability."
-        ]
+            "No DNS, TLS, HTTP content or redirects are fetched.",
+            "The lexical risk score is not ML probability.",
+            "Brand and keyword matches are heuristic.",
+        ],
     }
 
-    # --------------------------------------------------------
-    # FINAL BACKWARD-COMPATIBLE RESULT
-    # --------------------------------------------------------
+    # ========================================================
+    # BACKWARD-COMPATIBLE RESPONSE
+    # ========================================================
 
     return {
         "normalized_url": raw,
@@ -1095,27 +1219,59 @@ def extract_features(raw_url: str):
         "features": features,
         "detected_keywords": suspicious_keywords,
         "brand_hits": brand_hits,
-        "redirect_parameters": redirect_parameters,
-        "suspicious_extensions": suspicious_extensions,
+        "redirect_parameters": (
+            redirect_parameters
+        ),
+        "suspicious_extensions": (
+            suspicious_extensions
+        ),
         "indicators": indicators,
 
-        # New fields
+        # Advanced fields
         "advanced_analysis": advanced_analysis,
         "advanced_signals": advanced_signals,
         "lexical_risk": lexical_risk,
-        "feature_schema_version": "legacy-32",
-        "feature_count": len(features)
+        "feature_schema_version": (
+            FEATURE_SCHEMA_VERSION
+        ),
+        "feature_count": len(features),
     }
 
 
 # ============================================================
-# OPTIONAL BATCH ANALYSIS
+# BATCH ANALYSIS
 # ============================================================
 
 def analyze_batch(urls, max_items=1000):
+    """
+    Analyze multiple URLs without stopping when
+    an individual URL fails validation.
+    """
+
+    if isinstance(urls, (str, bytes)):
+        raise TypeError(
+            "urls must be an iterable of URLs."
+        )
+
+    if (
+        isinstance(max_items, bool)
+        or not isinstance(max_items, int)
+        or not 1 <= max_items <= MAX_BATCH_ITEMS
+    ):
+        raise ValueError(
+            "max_items must be between 1 and 1000."
+        )
+
+    try:
+        iterator = iter(urls)
+    except TypeError as exc:
+        raise TypeError(
+            "urls must be iterable."
+        ) from exc
+
     results = []
 
-    for index, url in enumerate(urls):
+    for index, url in enumerate(iterator):
         if index >= max_items:
             break
 
@@ -1123,21 +1279,21 @@ def analyze_batch(urls, max_items=1000):
             results.append({
                 "index": index,
                 "success": True,
-                "result": extract_features(url)
+                "result": extract_features(url),
             })
 
-        except Exception as exc:
+        except (ValueError, TypeError) as exc:
             results.append({
                 "index": index,
                 "success": False,
-                "error": str(exc)[:200]
+                "error": str(exc)[:200],
             })
 
     return results
 
 
 # ============================================================
-# ENGINE CAPABILITIES
+# CAPABILITIES
 # ============================================================
 
 def capabilities():
@@ -1146,6 +1302,9 @@ def capabilities():
         "version": VERSION,
         "feature_count": len(ML_FEATURES),
         "feature_names": list(ML_FEATURES),
+        "feature_schema_version": (
+            FEATURE_SCHEMA_VERSION
+        ),
         "offline": True,
         "network_requests": False,
         "supports_batch": True,
@@ -1154,5 +1313,10 @@ def capabilities():
         "supports_query_security_analysis": True,
         "supports_path_analysis": True,
         "supports_lexical_risk": True,
-        "backward_compatible_output": True
+        "backward_compatible_output": True,
     }
+
+
+# ============================================================
+# END - CyberLab AI URL Analyzer v5.1.0
+# ============================================================

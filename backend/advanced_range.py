@@ -981,68 +981,135 @@ def health() -> dict[str, Any]:
             "host_shell_execution": False,
             "external_network_operations": False,
         }
+
 # ============================================================
-# CYBERLAB AI - ADVANCED CYBER RANGE UPGRADE
-# Extends existing v2.0 engine without deleting scenarios.
-# All operations remain fictional and in-memory.
+# CYBERLAB AI - ADVANCED CYBER RANGE ENGINE v3.2
 # ============================================================
+# Preserves existing scenarios, forensic inspection,
+# attack graphs, MITRE mapping, and session management.
+#
+# Adds:
+# - Validated defense decisions
+# - Deterministic purple-team experiments
+# - Analyst casebook and investigation notes
+# - Improved session statistics
+# - Structured investigation reports
+# - Defensive workflow scoring
+#
+# All operations are fictional and simulation-only.
+# ============================================================
+
+import math
 import random
 import statistics
-ENGINE_VERSION = "3.1.0"
-CONTROL_CHOICES = {
-    "phishing-breach": [
-        "Quarantine sender and inspect message",
-        "Revoke active sessions and require MFA",
-        "Isolate WS-07",
-        "Block simulated destination and preserve logs",
-    ],
-    "ransomware-response": [
-        "Isolate WS-12",
-        "Disable compromised account",
-        "Segment affected subnet",
-        "Verify offline backup integrity",
-    ],
-    "data-exposure": [
-        "Revoke public sharing",
-        "Rotate service-account credentials",
-        "Suspend access and preserve evidence",
-        "Classify and restrict exported data",
-    ],
-    "insider-threat": [
-        "Review access privileges",
-        "Preserve archive evidence",
-        "Restrict suspicious transfer",
-    ],
-    "web-intrusion": [
-        "Review request validation",
-        "Invalidate suspicious session",
-        "Restrict application database access",
-    ],
-    "supply-chain": [
-        "Pause affected deployment",
-        "Isolate affected build runner",
-        "Block simulated outbound destination",
-    ],
+
+ENGINE_VERSION = "3.2.0"
+
+MAX_CASE_NOTES = 200
+MAX_EXPERIMENTS = 100
+
+DEFENSE_DEFAULTS = {
+    "response_delay": 5.0,
+    "control_effectiveness": 0.85,
+    "detection_sensitivity": 0.60,
 }
+
+DEFENSE_RANGES = {
+    "response_delay": (0.0, 120.0),
+    "control_effectiveness": (0.0, 1.0),
+    "detection_sensitivity": (0.0, 1.0),
+}
+
+CONTROL_CHOICES = {
+    scenario_id: list(
+        dict.fromkeys(
+            event["recommended_action"]
+            for event in scenario["events"]
+        )
+    )
+    for scenario_id, scenario in SCENARIOS.items()
+}
+
+
+# ============================================================
+# SESSION UTILITIES
+# ============================================================
+
 def _upgrade_session(session):
     session.setdefault("decisions", {})
     session.setdefault("experiments", [])
-    session.setdefault("seed", secrets.randbelow(2**31))
+    session.setdefault("notes", [])
+    session.setdefault("action_log", [])
+
+    if "seed" not in session:
+        session["seed"] = secrets.randbelow(2**31)
+
     return session
+
+
+def _validate_seed(seed):
+    if seed is None:
+        return secrets.randbelow(2**31)
+
+    if (
+        isinstance(seed, bool)
+        or not isinstance(seed, int)
+        or not 0 <= seed < 2**31
+    ):
+        raise ValueError(
+            "Seed must be an integer between 0 and 2147483647"
+        )
+
+    return seed
+
+
+def _validate_session_id(session_id):
+    if (
+        not isinstance(session_id, str)
+        or not session_id
+        or len(session_id) > 128
+    ):
+        raise ValueError("Invalid session ID")
+
+    return session_id
+
+
+def _get_upgraded_session(session_id):
+    _validate_session_id(session_id)
+    return _upgrade_session(_get(session_id))
+
+
+def _record_action(session, action_type, **details):
+    entry = {
+        "timestamp": _now(),
+        "type": action_type,
+        **details,
+    }
+
+    session["action_log"].append(entry)
+    return entry
+
+
+# ============================================================
+# START SIMULATION
+# ============================================================
+
 def start(scenario_id, lab_id=None, seed=None):
     if scenario_id not in SCENARIOS:
         raise ValueError("Unknown scenario")
+
     _validate_lab(scenario_id, lab_id)
-    if seed is not None:
-        if isinstance(seed, bool) or not isinstance(seed, int):
-            raise ValueError("Seed must be an integer")
-        if not 0 <= seed < 2**31:
-            raise ValueError("Seed must be between 0 and 2147483647")
+
+    validated_seed = _validate_seed(seed)
+
     with LOCK:
         _cleanup_sessions()
+
         if len(SESSIONS) >= MAX_SESSIONS:
             raise ValueError("Scenario capacity reached")
+
         session_id = secrets.token_urlsafe(24)
+
         SESSIONS[session_id] = {
             "created": time.monotonic(),
             "scenario": scenario_id,
@@ -1054,39 +1121,62 @@ def start(scenario_id, lab_id=None, seed=None):
             "notes": [],
             "started": _now(),
             "action_log": [],
-            "seed": seed if seed is not None
-                    else secrets.randbelow(2**31),
+            "seed": validated_seed,
         }
+
+        _record_action(
+            SESSIONS[session_id],
+            "session_started",
+            scenario_id=scenario_id,
+        )
+
         return status(session_id)
+
+
+# ============================================================
+# SESSION STATUS AND SCORING
+# ============================================================
+
 def status(session_id):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         scenario = SCENARIOS[session["scenario"]]
         events = _events(session)
+
         total = len(events)
         inspected = len(session["inspected"])
         contained = len(session["contained"])
-        correct = sum(
+
+        correct_decisions = sum(
             1
             for index, action in session["decisions"].items()
-            if action == scenario["events"][index]["recommended_action"]
+            if (
+                0 <= index < total
+                and action
+                == scenario["events"][index][
+                    "recommended_action"
+                ]
+            )
         )
+
         if total:
             score = round(
                 35 * inspected / total
-                + 30 * correct / total
+                + 30 * correct_decisions / total
                 + 35 * contained / total
             )
+
             progress = round(
-                100 * (inspected + contained) / (2 * total)
+                100 * (inspected + contained)
+                / (2 * total)
             )
         else:
             score = 0
             progress = 0
-        unresolved = sum(
-            1 for event in events
-            if not event["contained"]
-        )
+
+        unresolved = total - contained
+
         return {
             "session_id": session_id,
             "scenario_id": session["scenario"],
@@ -1101,156 +1191,293 @@ def status(session_id):
             "risk_level": _risk_level(events),
             "inspected_count": inspected,
             "contained_count": contained,
-            "correct_decisions": correct,
+            "correct_decisions": correct_decisions,
             "unresolved_count": unresolved,
             "total_events": total,
             "experiment_count": len(session["experiments"]),
+            "note_count": len(session["notes"]),
             "seed": session["seed"],
             "simulation": True,
             "started_at": session["started"],
             "engine_version": ENGINE_VERSION,
         }
+
+
+# ============================================================
+# DEFENSIVE CONTROL OPTIONS
+# ============================================================
+
 def decision_options(session_id, event_id):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         index = _idx(session, event_id)
         scenario_id = session["scenario"]
-        event = SCENARIOS[scenario_id]["events"][index]
-        options = list(CONTROL_CHOICES[scenario_id])
+
         return {
             "event_id": event_id,
-            "options": options,
-            "inspected": index in session["inspected"],
-            "selected_action": session["decisions"].get(index),
+            "options": list(
+                CONTROL_CHOICES[scenario_id]
+            ),
+            "inspected": (
+                index in session["inspected"]
+            ),
+            "contained": (
+                index in session["contained"]
+            ),
+            "selected_action": (
+                session["decisions"].get(index)
+            ),
             "guidance": (
-                "Review the evidence and choose the control "
-                "that best addresses this event."
+                "Inspect the evidence and select the "
+                "most suitable defensive control."
             ),
             "simulation": True,
         }
+
+
+# ============================================================
+# BLUE TEAM DECISION
+# ============================================================
+
 def decide(session_id, event_id, action):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         index = _idx(session, event_id)
+
         if index not in session["inspected"]:
             raise ValueError(
                 "Inspect evidence before choosing a control"
             )
+
         if index in session["contained"]:
             raise ValueError("Event already contained")
+
+        if not isinstance(action, str):
+            raise ValueError("Invalid defensive action")
+
+        action = action.strip()
+
         scenario_id = session["scenario"]
+
         if action not in CONTROL_CHOICES[scenario_id]:
-            raise ValueError("Unsupported security control")
-        event = SCENARIOS[scenario_id]["events"][index]
+            raise ValueError(
+                "Unsupported security control"
+            )
+
+        event = SCENARIOS[
+            scenario_id
+        ]["events"][index]
+
         expected = event["recommended_action"]
-        session["decisions"][index] = action
+
         correct = action == expected
-        session["action_log"].append({
-            "timestamp": _now(),
-            "type": "decision",
-            "event_id": event_id,
-            "action": action,
-            "correct": correct,
-        })
+
+        session["decisions"][index] = action
+
+        _record_action(
+            session,
+            "decision",
+            event_id=event_id,
+            action=action,
+            correct=correct,
+        )
+
         return {
             "event_id": event_id,
             "selected_action": action,
             "matches_recommendation": correct,
             "message": (
-                "Suitable control selected."
+                "Suitable defensive control selected."
                 if correct
-                else "Control does not address this event. "
-                     "Review the evidence and try another."
+                else (
+                    "This control does not match the "
+                    "recommended response. Review the "
+                    "evidence and choose another."
+                )
             ),
             "status": status(session_id),
+            "simulation": True,
         }
+
+
+# ============================================================
+# SIMULATED CONTAINMENT
+# ============================================================
+
 def contain(session_id, event_id):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         index = _idx(session, event_id)
+
         if index not in session["inspected"]:
             raise ValueError(
                 "Inspect evidence before containment"
             )
+
         if index in session["contained"]:
             return {
                 "event_id": event_id,
                 "outcome": "Already contained",
                 "status": status(session_id),
+                "simulation": True,
             }
+
         selected = session["decisions"].get(index)
-        if not selected:
+
+        if selected is None:
             raise ValueError(
                 "Choose a defensive control first"
             )
-        event = SCENARIOS[session["scenario"]]["events"][index]
+
+        event = SCENARIOS[
+            session["scenario"]
+        ]["events"][index]
+
         expected = event["recommended_action"]
+
         if selected != expected:
             raise ValueError(
                 "Selected control is unsuitable. "
                 "Choose another defensive action."
             )
+
         session["contained"].add(index)
-        session["action_log"].append({
-            "timestamp": _now(),
-            "type": "contain",
-            "event_id": event_id,
-            "action": selected,
-            "outcome": "simulated_success",
-        })
+
+        _record_action(
+            session,
+            "contain",
+            event_id=event_id,
+            action=selected,
+            outcome="simulated_success",
+        )
+
         return {
             "event_id": event_id,
             "action": selected,
-            "outcome": "Simulated containment successful",
+            "outcome": (
+                "Simulated containment successful"
+            ),
             "status": status(session_id),
+            "simulation": True,
         }
+
+
+# ============================================================
+# DEFENSE PARAMETER VALIDATION
+# ============================================================
+
+def _validate_defense_parameters(parameters):
+    if parameters is None:
+        parameters = {}
+
+    if not isinstance(parameters, dict):
+        raise ValueError(
+            "Defense parameters must be a dictionary"
+        )
+
+    unknown = (
+        set(parameters)
+        - set(DEFENSE_DEFAULTS)
+    )
+
+    if unknown:
+        raise ValueError(
+            "Unknown defense setting: "
+            + ", ".join(sorted(unknown))
+        )
+
+    policy = dict(DEFENSE_DEFAULTS)
+    policy.update(parameters)
+
+    for key, value in policy.items():
+        minimum, maximum = DEFENSE_RANGES[key]
+
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not minimum <= value <= maximum
+        ):
+            raise ValueError(
+                f"Invalid setting: {key}"
+            )
+
+        policy[key] = float(value)
+
+    return policy
+
+
+# ============================================================
+# SYNTHETIC DEFENSE SIMULATOR
+# ============================================================
+
 def _simulate_defense(events, seed, policy):
     rng = random.Random(seed)
+
     delay = policy["response_delay"]
     effectiveness = policy["control_effectiveness"]
     threshold = policy["detection_sensitivity"]
-    impact = 0.0
-    operational_cost = 0.0
-    detected = 0
-    false_positives = 0
-    timeline = []
+
     severity_signal = {
+        "info": 0.10,
         "low": 0.25,
         "medium": 0.45,
         "high": 0.70,
         "critical": 0.90,
     }
+
     severity_impact = {
+        "info": 1,
         "low": 5,
         "medium": 12,
         "high": 28,
         "critical": 48,
     }
+
+    impact = 0.0
+    operational_cost = 0.0
+    detected = 0
+    false_positives = 0
+
+    timeline = []
+
     for index, event in enumerate(events):
         severity = event["severity"]
+
         minute = index * 5
+
         signal = max(
             0.0,
             min(
                 1.0,
                 severity_signal[severity]
-                + rng.uniform(-0.22, 0.12)
-            )
+                + rng.uniform(-0.22, 0.12),
+            ),
         )
+
         alert = signal >= threshold
-        detected += int(alert)
+
+        if alert:
+            detected += 1
+
         mitigation = (
             effectiveness
             if alert and minute >= delay
             else 0.0
         )
+
         damage = (
             severity_impact[severity]
-            * (1 - mitigation)
+            * (1.0 - mitigation)
             * rng.uniform(0.85, 1.15)
         )
+
         impact += damage
         operational_cost += mitigation * 7
+
         timeline.append({
             "event_id": f"E{index + 1}",
             "minute": minute,
@@ -1258,104 +1485,139 @@ def _simulate_defense(events, seed, policy):
             "control_applied": mitigation > 0,
             "residual_impact": round(damage, 3),
         })
-    # Separate synthetic benign signals.
+
+    # Fictional benign signals used to estimate
+    # simulated false-positive behavior.
     for _ in range(12):
         signal = rng.betavariate(2, 6)
+
         if signal >= threshold:
             false_positives += 1
+
     operational_cost += false_positives * 2
+
     return {
         "residual_impact": round(impact, 3),
-        "operational_cost": round(operational_cost, 3),
+        "operational_cost": round(
+            operational_cost, 3
+        ),
         "detected_threat_events": detected,
         "false_positive_alerts": false_positives,
         "timeline": timeline,
     }
-def experiment(session_id, parameters=None, repeats=10):
+
+
+# ============================================================
+# PURPLE TEAM EXPERIMENT
+# ============================================================
+
+def experiment(
+    session_id,
+    parameters=None,
+    repeats=10,
+):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         if (
             isinstance(repeats, bool)
             or not isinstance(repeats, int)
             or not 1 <= repeats <= 30
         ):
-            raise ValueError("Simulation runs must be 1 to 30")
-        parameters = dict(parameters or {})
-        allowed = {
-            "response_delay",
-            "control_effectiveness",
-            "detection_sensitivity",
-        }
-        if set(parameters) - allowed:
-            raise ValueError("Unknown defense setting")
-        candidate = {
-            "response_delay": 5.0,
-            "control_effectiveness": 0.85,
-            "detection_sensitivity": 0.60,
-        }
-        candidate.update(parameters)
-        ranges = {
-            "response_delay": (0, 120),
-            "control_effectiveness": (0, 1),
-            "detection_sensitivity": (0, 1),
-        }
-        for key, value in candidate.items():
-            minimum, maximum = ranges[key]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not minimum <= value <= maximum
-            ):
-                raise ValueError(f"Invalid setting: {key}")
+            raise ValueError(
+                "Simulation runs must be between 1 and 30"
+            )
+
+        if len(session["experiments"]) >= MAX_EXPERIMENTS:
+            raise ValueError(
+                "Experiment history limit reached"
+            )
+
+        candidate = _validate_defense_parameters(
+            parameters
+        )
+
         baseline = {
             "response_delay": 120.0,
             "control_effectiveness": 0.0,
             "detection_sensitivity": 0.60,
         }
-        events = SCENARIOS[session["scenario"]]["events"]
+
+        events = SCENARIOS[
+            session["scenario"]
+        ]["events"]
+
         baseline_results = []
         candidate_results = []
+
         for index in range(repeats):
             trial_seed = session["seed"] + index
+
             baseline_results.append(
-                _simulate_defense(events, trial_seed, baseline)
+                _simulate_defense(
+                    events,
+                    trial_seed,
+                    baseline,
+                )
             )
+
             candidate_results.append(
-                _simulate_defense(events, trial_seed, candidate)
+                _simulate_defense(
+                    events,
+                    trial_seed,
+                    candidate,
+                )
             )
+
         metric_names = (
             "residual_impact",
             "operational_cost",
             "detected_threat_events",
             "false_positive_alerts",
         )
+
         metrics = {}
+
         for name in metric_names:
-            base_values = [
+            baseline_values = [
                 result[name]
                 for result in baseline_results
             ]
-            trial_values = [
+
+            candidate_values = [
                 result[name]
                 for result in candidate_results
             ]
+
             differences = [
                 trial - base
                 for base, trial in zip(
-                    base_values, trial_values
+                    baseline_values,
+                    candidate_values,
                 )
             ]
+
             metrics[name] = {
                 "baseline_mean": round(
-                    statistics.mean(base_values), 3
+                    statistics.mean(
+                        baseline_values
+                    ),
+                    3,
                 ),
                 "candidate_mean": round(
-                    statistics.mean(trial_values), 3
+                    statistics.mean(
+                        candidate_values
+                    ),
+                    3,
                 ),
                 "paired_difference_mean": round(
-                    statistics.mean(differences), 3
+                    statistics.mean(
+                        differences
+                    ),
+                    3,
                 ),
             }
+
         outcome = {
             "platform": "CyberLab AI",
             "scenario_id": session["scenario"],
@@ -1367,110 +1629,343 @@ def experiment(session_id, parameters=None, repeats=10):
             "example_trial": candidate_results[0],
             "simulation": True,
             "limitations": (
-                "Results are generated by a seeded synthetic "
-                "risk model and do not demonstrate real-world "
+                "Results are generated using a "
+                "seeded synthetic risk model. "
+                "They do not demonstrate real-world "
                 "security-control effectiveness."
             ),
         }
+
         session["experiments"].append({
             "timestamp": _now(),
             "parameters": candidate,
             "repeats": repeats,
             "metrics": metrics,
         })
+
+        _record_action(
+            session,
+            "defense_experiment",
+            repeats=repeats,
+            parameters=candidate,
+        )
+
         return outcome
+
+
+# ============================================================
+# SOC RECOMMENDATIONS
+# ============================================================
+
+def recommendations(session_id):
+    with LOCK:
+        session = _get_upgraded_session(session_id)
+
+        scenario = SCENARIOS[
+            session["scenario"]
+        ]
+
+        actions = []
+
+        for index, event in enumerate(
+            scenario["events"]
+        ):
+            event_id = f"E{index + 1}"
+
+            if index in session["contained"]:
+                continue
+
+            if index not in session["inspected"]:
+                action = "Inspect evidence"
+                reason = event["summary"]
+
+            elif index not in session["decisions"]:
+                action = "Select defensive control"
+                reason = (
+                    "Evidence inspected; "
+                    "defensive decision pending"
+                )
+
+            elif (
+                session["decisions"][index]
+                != event["recommended_action"]
+            ):
+                action = "Review defensive decision"
+                reason = (
+                    "Selected control does not match "
+                    "the recommended response"
+                )
+
+            else:
+                action = event["recommended_action"]
+                reason = (
+                    "Correct control selected; "
+                    "simulated containment pending"
+                )
+
+            actions.append({
+                "priority": event["severity"],
+                "event_id": event_id,
+                "action": action,
+                "reason": reason,
+            })
+
+        return {
+            "scenario_id": session["scenario"],
+            "recommendations": actions,
+            "total": len(actions),
+            "simulation": True,
+            "recommendation_engine": (
+                "Rule-based evidence workflow"
+            ),
+        }
+
+
+# ============================================================
+# SOC ANALYST CASEBOOK
+# ============================================================
+
+def casebook(session_id):
+    with LOCK:
+        session = _get_upgraded_session(session_id)
+
+        return {
+            "session_id": session_id,
+            "notes": list(session["notes"]),
+            "activity": list(session["action_log"]),
+            "experiments": list(
+                session["experiments"]
+            ),
+            "simulation": True,
+        }
+
+
+def add_case_note(
+    session_id,
+    text,
+    event_id=None,
+):
+    if (
+        not isinstance(text, str)
+        or not 1 <= len(text.strip()) <= 1200
+    ):
+        raise ValueError(
+            "Note must contain 1 to 1200 characters"
+        )
+
+    with LOCK:
+        session = _get_upgraded_session(session_id)
+
+        if len(session["notes"]) >= MAX_CASE_NOTES:
+            raise ValueError(
+                "Casebook note limit reached"
+            )
+
+        if event_id is not None:
+            _idx(session, event_id)
+
+        note = {
+            "id": secrets.token_hex(6),
+            "time": _now(),
+            "event_id": event_id,
+            "text": text.strip(),
+        }
+
+        session["notes"].append(note)
+
+        _record_action(
+            session,
+            "case_note",
+            event_id=event_id,
+            note_id=note["id"],
+        )
+
+        return {
+            "note": note,
+            "count": len(session["notes"]),
+            "simulation": True,
+        }
+
+
+# ============================================================
+# INVESTIGATION REPORT
+# ============================================================
+
 def report(session_id):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         current = status(session_id)
-        scenario = SCENARIOS[session["scenario"]]
+
+        scenario = SCENARIOS[
+            session["scenario"]
+        ]
+
+        findings = [
+            event
+            for event in current["events"]
+            if event["investigated"]
+        ]
+
+        unresolved_events = [
+            event
+            for event in current["events"]
+            if not event["contained"]
+        ]
+
+        defensive_actions = []
+
+        for index, action in sorted(
+            session["decisions"].items()
+        ):
+            expected = scenario[
+                "events"
+            ][index]["recommended_action"]
+
+            defensive_actions.append({
+                "event_id": f"E{index + 1}",
+                "selected_action": action,
+                "correct": action == expected,
+            })
+
         return {
             "platform": "CyberLab AI",
-            "report_type": "Incident Response Report",
+            "report_type": (
+                "Incident Response Report"
+            ),
             "scenario": scenario["title"],
             "scenario_id": session["scenario"],
+            "session_id": session_id,
             "generated_at": _now(),
             "simulation": True,
             "performance": {
                 "score": current["score"],
                 "progress": current["progress"],
-                "risk_level": current["risk_level"],
-                "total_events": current["total_events"],
-                "investigated": current["inspected_count"],
-                "contained": current["contained_count"],
-                "correct_decisions": current["correct_decisions"],
-                "unresolved": current["unresolved_count"],
+                "risk_level": (
+                    current["risk_level"]
+                ),
+                "total_events": (
+                    current["total_events"]
+                ),
+                "investigated": (
+                    current["inspected_count"]
+                ),
+                "contained": (
+                    current["contained_count"]
+                ),
+                "correct_decisions": (
+                    current["correct_decisions"]
+                ),
+                "unresolved": (
+                    current["unresolved_count"]
+                ),
             },
-            "findings": [
-                event
-                for event in current["events"]
-                if event["investigated"]
-            ],
-            "unresolved_events": [
-                event
-                for event in current["events"]
-                if not event["contained"]
-            ],
-            "defensive_actions": [
-                {
-                    "event_id": f"E{index + 1}",
-                    "selected_action": action,
-                    "correct": (
-                        action
-                        == scenario["events"][index][
-                            "recommended_action"
-                        ]
-                    ),
-                }
-                for index, action
-                in sorted(session["decisions"].items())
-            ],
-            "defense_tests": list(session["experiments"]),
-            "activity_log": list(session["action_log"]),
-            "analyst_notes": list(session["notes"]),
-            "environment": "Synthetic cybersecurity simulator",
+            "findings": findings,
+            "unresolved_events": unresolved_events,
+            "defensive_actions": defensive_actions,
+            "defense_tests": list(
+                session["experiments"]
+            ),
+            "activity_log": list(
+                session["action_log"]
+            ),
+            "analyst_notes": list(
+                session["notes"]
+            ),
+            "recommendations": recommendations(
+                session_id
+            )["recommendations"],
+            "environment": (
+                "Synthetic cybersecurity simulator"
+            ),
             "real_world_actions": False,
+            "engine_version": ENGINE_VERSION,
         }
+
+
+# ============================================================
+# RESET SESSION
+# ============================================================
+
 def reset(session_id):
     with LOCK:
-        session = _upgrade_session(_get(session_id))
+        session = _get_upgraded_session(session_id)
+
         session["inspected"].clear()
         session["contained"].clear()
         session["decisions"].clear()
         session["experiments"].clear()
         session["notes"].clear()
         session["action_log"].clear()
+
         session["started"] = _now()
         session["created"] = time.monotonic()
+
+        _record_action(
+            session,
+            "session_reset",
+        )
+
         return status(session_id)
+
+
+# ============================================================
+# RELEASE SESSION
+# ============================================================
+
+def release(session_id):
+    with LOCK:
+        _get_upgraded_session(session_id)
+
+        SESSIONS.pop(session_id, None)
+
+        return {
+            "success": True,
+            "message": (
+                "Scenario session released"
+            ),
+            "simulation": True,
+        }
+
+
+# ============================================================
+# ENGINE HEALTH
+# ============================================================
+
 def health():
     with LOCK:
         _cleanup_sessions()
+
         return {
             "status": "ok",
             "engine": ENGINE_NAME,
             "version": ENGINE_VERSION,
             "active_sessions": len(SESSIONS),
             "maximum_sessions": MAX_SESSIONS,
+            "session_ttl_seconds": SESSION_TTL,
             "total_scenarios": len(SCENARIOS),
+            "available_scenarios": list(
+                SCENARIOS.keys()
+            ),
             "simulation": True,
             "host_shell_execution": False,
             "external_network_operations": False,
+            "real_attack_execution": False,
+            "features": [
+                "scenario_investigation",
+                "forensic_evidence",
+                "mitre_attack_mapping",
+                "defensive_decisions",
+                "simulated_containment",
+                "attack_graph",
+                "purple_team_experiments",
+                "analyst_casebook",
+                "investigation_reports",
+                "session_management",
+            ],
         }
 
-# Session-bound SOC analyst casebook; no external actions are performed.
-def casebook(session_id):
-    with LOCK:
-        session = _upgrade_session(_get(session_id))
-        return {"session_id":session_id,"notes":list(session["notes"]),"activity":list(session["action_log"]),"experiments":list(session["experiments"]),"simulation":True}
-def add_case_note(session_id, text, event_id=None):
-    if not isinstance(text,str) or not 1 <= len(text.strip()) <= 1200:
-        raise ValueError("Note must contain 1 to 1200 characters")
-    with LOCK:
-        session = _upgrade_session(_get(session_id))
-        if event_id:
-            _idx(session,event_id)
-        note={"id":secrets.token_hex(6),"time":_now(),"event_id":event_id,"text":text.strip()}
-        session["notes"].append(note)
-        session["action_log"].append({"timestamp":_now(),"action":"case_note","event_id":event_id})
-        return {"note":note,"count":len(session["notes"])}
+
+# ============================================================
+# END OF CYBERLAB AI ADVANCED RANGE ENGINE v3.2
+# ============================================================
